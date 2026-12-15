@@ -23,7 +23,7 @@ Settings live in `~/Library/Application Support/Deck6/` (`config.json`, `order/<
 - **Swift + AppKit + Apple frameworks only.** No third-party packages, no SwiftUI for the widget.
 - **No network code**, no analytics, no telemetry.
 - **Read-only on user files.** Never move, rename, edit or delete anything in a user's folder.
-- **No polling.** No repeating timers, no busy loops. One `Timer` for the visible folder's next change; everything else is event-driven (notifications, FSEvents, input).
+- **No polling.** No repeating timers, no busy loops. One `Timer` for the visible folder's next change; everything else is event-driven (notifications, FSEvents, input). The only other one-shot is the 7 s Adjust-mode timeout, alive only while adjusting.
 - **Featherweight.** Decode images with ImageIO at display size, off the main thread; keep only ~4 decoded images. Animate only position, bounds, opacity, transform and shadow with Core Animation.
 - **Never steal focus.** The panel can't become key or main. Only activate the app for the folder picker, then hand focus back.
 - **No settings window.** The right-click menu is the only settings UI; it's a plain `NSMenu`.

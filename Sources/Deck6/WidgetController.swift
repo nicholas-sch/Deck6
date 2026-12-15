@@ -5,7 +5,11 @@ final class WidgetController: NSObject, NSMenuDelegate {
     static let maxFolders = 6
     static let safeMargin: CGFloat = 16
     static let minSide: CGFloat = 140
+    /// Fixed at every size, like Finder windows: resizing changes the sides, never the corners (§5.2).
+    static let cornerRadius: CGFloat = 36
     static let autoChangeDuration: CFTimeInterval = 0.8
+    /// Adjust mode ends by itself after this long without input (§5.6).
+    static let adjustTimeout: TimeInterval = 7
 
     private let store: ConfigStore
     private var widget = WidgetConfig.makeDefault()
@@ -29,6 +33,10 @@ final class WidgetController: NSObject, NSMenuDelegate {
     private var displayAsleep = false
     private var screenLocked = false
     private var menuOpen = false
+    /// Adjust mode (§5.6): scrolling and rotation pause while it's on.
+    private var adjusting = false
+    private var adjustTimeoutItem: DispatchWorkItem?
+    private var outsideClickMonitor: Any?
     /// The open menu's arrow row, refreshed when it moves a folder.
     private weak var moveRow: MoveRowView?
     /// Reduce Motion: how far the current trackpad gesture has moved (it steps on release).
@@ -44,6 +52,9 @@ final class WidgetController: NSObject, NSMenuDelegate {
         view.stack.dataSource = self
         view.stack.delegate = self
         view.scroll.delegate = self
+        view.onAdjustInput = { [weak self] in self?.restartAdjustTimeout() }
+        view.onLongPress = { [weak self] in self?.beginAdjust() }
+        root.onOutsideClick = { [weak self] in self?.endAdjust() }
     }
 
     private var currentFolder: Folder? {
@@ -85,6 +96,7 @@ final class WidgetController: NSObject, NSMenuDelegate {
     }
 
     @objc private func activeSpaceChanged() {
+        endAdjust()
         guard waitingForDesktop else { return }
         // The window list catches up a moment after the switch.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
@@ -132,7 +144,7 @@ final class WidgetController: NSObject, NSMenuDelegate {
         DispatchQueue.main.async { [weak self] in
             self?.panel.collectionBehavior = normal
         }
-        view.pulse()
+        root.pulse()
     }
 
     /// Writes the in-memory state into the config (saved within a second).
@@ -168,14 +180,12 @@ final class WidgetController: NSObject, NSMenuDelegate {
         let oy = min(max(CGFloat(widget.origin.y), m), max(m, usable.height - m - side))
         let frame = NSRect(x: usable.minX + ox, y: usable.maxY - oy - side, width: side, height: side)
 
-        // The window also holds the page-dot gutter to the widget's right (inside the safe margin).
-        var windowFrame = frame
-        windowFrame.size.width += PageDotsView.gutter
+        // The window adds transparent padding for the shadow; the page dots sit in it, on the right.
+        let windowFrame = ShadowView.windowFrame(around: frame)
         if panel.frame.size != windowFrame.size { decoded.removeAll() }
         panel.setFrame(windowFrame, display: true)
-        view.cornerRadius = min(max(side * 0.15, 22), 48)
+        view.cornerRadius = Self.cornerRadius
         root.layoutSubtreeIfNeeded()
-        panel.invalidateShadow()
 
         widget.display = Self.displayID(screen)
         widget.size = Double(side)
@@ -355,7 +365,7 @@ final class WidgetController: NSObject, NSMenuDelegate {
     private func scheduleTimer() {
         rotationTimer?.invalidate()
         rotationTimer = nil
-        guard screenAvailable, let folder = currentFolder, folder.state == .ok, folder.imageCount > 1,
+        guard screenAvailable, !adjusting, let folder = currentFolder, folder.state == .ok, folder.imageCount > 1,
               let seconds = folder.config.interval.seconds
         else { return }
 
@@ -372,7 +382,7 @@ final class WidgetController: NSObject, NSMenuDelegate {
     @objc private func rotationDue() {
         rotationTimer = nil
         // Never change in front of an open menu or during an animation; both reschedule when done.
-        guard screenAvailable, !menuOpen, !view.stack.isBusy else { return }
+        guard screenAvailable, !menuOpen, !adjusting, !view.stack.isBusy else { return }
         guard let folder = currentFolder, let seconds = folder.config.interval.seconds else { return }
         let last = folder.config.lastChanged ?? Date()
         if Date().timeIntervalSince(last) >= seconds - 1 {
@@ -425,9 +435,9 @@ final class WidgetController: NSObject, NSMenuDelegate {
                                                object: nil)
     }
 
-    @objc private func systemWillSleep() { systemAsleep = true; scheduleTimer() }
-    @objc private func displaysDidSleep() { displayAsleep = true; scheduleTimer() }
-    @objc private func screenDidLock() { screenLocked = true; scheduleTimer() }
+    @objc private func systemWillSleep() { systemAsleep = true; endAdjust(); scheduleTimer() }
+    @objc private func displaysDidSleep() { displayAsleep = true; endAdjust(); scheduleTimer() }
+    @objc private func screenDidLock() { screenLocked = true; endAdjust(); scheduleTimer() }
 
     @objc private func systemDidWake() { systemAsleep = false; returnFromAway() }
     @objc private func displaysDidWake() { displayAsleep = false; returnFromAway() }
@@ -439,6 +449,7 @@ final class WidgetController: NSObject, NSMenuDelegate {
     }
 
     @objc private func screenParametersChanged() {
+        endAdjust()
         placeWindow()
         syncConfig()
         displayCurrent()
@@ -447,6 +458,8 @@ final class WidgetController: NSObject, NSMenuDelegate {
     // MARK: - Menu (§8)
 
     private func buildMenu() -> NSMenu {
+        // Right-clicking ends Adjust mode; the menu then opens as usual.
+        endAdjust()
         let menu = NSMenu()
         menu.autoenablesItems = false
         menu.delegate = self
@@ -492,6 +505,8 @@ final class WidgetController: NSObject, NSMenuDelegate {
             menu.addItem(item("Remove “\(folder.name)”", #selector(removeFolder)))
         }
         menu.addItem(.separator())
+        menu.addItem(item("Adjust Widget", #selector(beginAdjust)))
+        menu.addItem(.separator())
         menu.addItem(item("Quit Deck6", #selector(quit)))
         return menu
     }
@@ -532,6 +547,60 @@ final class WidgetController: NSObject, NSMenuDelegate {
         dots.hideSoon()
         // If a change came due while the menu was open, it happens now.
         DispatchQueue.main.async { [weak self] in self?.scheduleTimer() }
+    }
+
+    // MARK: - Adjust mode (§5.6)
+
+    @objc private func beginAdjust() {
+        guard !adjusting else { return }
+        adjusting = true
+        rotationTimer?.invalidate()
+        rotationTimer = nil
+        let corner = handleCorner()
+        var tint: CGColor?
+        if let folder = currentFolder, folder.state == .ok, let name = folder.currentName,
+           let image = decoded[cacheKey(folder, name)] {
+            tint = AdjustHandleView.cornerColor(of: image, corner: corner)
+        }
+        root.handle.tint = tint
+        root.setAdjusting(true, handleAt: corner)
+        // Clicks anywhere else end it. A global monitor sees only other apps' events and needs no permission.
+        outsideClickMonitor = NSEvent.addGlobalMonitorForEvents(
+            matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] _ in
+            self?.endAdjust()
+        }
+        restartAdjustTimeout()
+    }
+
+    private func endAdjust() {
+        guard adjusting else { return }
+        adjusting = false
+        adjustTimeoutItem?.cancel()
+        adjustTimeoutItem = nil
+        if let monitor = outsideClickMonitor { NSEvent.removeMonitor(monitor) }
+        outsideClickMonitor = nil
+        root.setAdjusting(false, handleAt: handleCorner())
+        scheduleTimer()
+    }
+
+    /// One-shot, only while adjusting: restarted by each click or drag on the widget.
+    private func restartAdjustTimeout() {
+        guard adjusting else { return }
+        adjustTimeoutItem?.cancel()
+        let item = DispatchWorkItem { [weak self] in self?.endAdjust() }
+        adjustTimeoutItem = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.adjustTimeout, execute: item)
+    }
+
+    /// The handle sits on the corner that faces the middle of the screen.
+    private func handleCorner() -> WidgetCorner {
+        let usable = (panel.screen ?? screenForWidget()).visibleFrame
+        let widgetFrame = ShadowView.widgetRect(in: panel.frame)
+        let center = CGPoint(x: widgetFrame.midX, y: widgetFrame.midY)
+        let right = center.x < usable.midX
+        let top = center.y < usable.midY
+        if top { return right ? .topRight : .topLeft }
+        return right ? .bottomRight : .bottomLeft
     }
 
     // MARK: - Menu actions
@@ -723,7 +792,7 @@ extension WidgetController: ScrollInputDelegate {
 
     func scrollBegan(_ axis: ScrollAxis) -> Bool {
         // A scroll may catch the stack mid-animation (like the iPhone); the stack decides.
-        guard !menuOpen else { return false }
+        guard !menuOpen, !adjusting else { return false }
         if axis == .vertical {
             guard folders.count >= 2 else { return false }
             // Only at rest: mid-landing, "hidden" would be judged by the wrong folder.
@@ -756,7 +825,7 @@ extension WidgetController: ScrollInputDelegate {
     }
 
     func scrollStep(_ axis: ScrollAxis, direction: Int) {
-        guard !menuOpen else { return }
+        guard !menuOpen, !adjusting else { return }
         if axis == .vertical {
             guard folders.count >= 2 else { return }
             if !view.stack.isBusy { catchUpHiddenFolders() }

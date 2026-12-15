@@ -78,10 +78,10 @@ It has no Dock icon and no menu bar icon, never steals focus, and uses almost no
 
 ### 5.2 Look
 - `P0` **Apple's rounded-square shape** (the "squircle"): corners ease into the edges with continuous curvature, like app icons and widgets.
-- `P0` **Corner radius scales with size**, like Apple's widgets: about 15% of the short side, between 22 and 48 pt (≈ 36 pt at the default size). Fixed by design, not a user setting.
+- `P0` **Fixed corner radius: 36 pt at every size**, like Finder windows: resizing changes the sides, never how round the corners look. Not a user setting.
 - `P0` At rest, the image **fills the widget edge to edge**.
 - `P0` **Glass background**, visible only around the images during a scroll or an image change, and behind empty or placeholder states. It's the native macOS blur (nearly free on macOS), the HUD material at full strength (picked by eye from a side-by-side comparison), following Light/Dark mode. It turns solid when "Reduce transparency" is on.
-- `P0` **Soft shadow**: the subtle native window shadow, so the widget stands apart from busy wallpapers.
+- `P0` **Soft shadow**, drawn by Deck6 (not the window server: its shadow can't be tuned and gets a hard rim in Dark mode), so the widget stands apart from busy wallpapers. Shaped like an active macOS window's shadow, a little lighter: dropped well below, so the top corners are nearly clear and it's heaviest under the middle. It moves with the widget (wiggle, pulse). The window has transparent padding for it (40 pt above, 56 pt at the sides, 80 pt below); the page dots sit in it. Clicks on the shadow itself don't reach the desktop.
 
 ### 5.3 Shapes
 `P0` Square only · `P1` all five.
@@ -115,13 +115,14 @@ It has no Dock icon and no menu bar icon, never steals focus, and uses almost no
 
 ### 5.6 Adjust mode, moving
 Moving and resizing happen only in **Adjust mode**, so a stray click or drag can never move the widget.
-- `P0` Right-click → **Adjust Widget**. The widget shrinks slightly (~97%) and wiggles like iOS icons (a small looping rotation, done by the graphics chip), and small corner handles appear.
+- `P0` Right-click → **Adjust Widget**, or press and hold the widget (~0.5 s, without moving). The widget shrinks slightly (~97%) and wiggles like iOS icons (a small looping rotation, done by the graphics chip), and one corner handle appears: a bent pill hugging the corner that faces the middle of the screen. With Reduce Motion on, it shrinks but doesn't wiggle.
 - `P0` In Adjust mode, drag anywhere on the widget except the corners to move it. It follows the pointer live and can be dragged to another display.
-- `P0` Leave Adjust mode by clicking anywhere outside the widget, choosing **Done** in the right-click menu, or after 30 s without input. (Noticing the outside click uses a global mouse monitor, which needs no permission.)
+- `P0` Leave Adjust mode by clicking anywhere outside the widget, right-clicking (the menu then opens as usual), or after 7 s without input. There's no Done item. (Noticing the outside click uses a global mouse monitor, which needs no permission.) Switching desktops, sleep, lock and display changes also end it.
+- `P0` Scrolling and rotation are paused in Adjust mode.
 - `P0` Outside Adjust mode, dragging the widget does nothing.
 
 ### 5.7 Resizing
-- `P0` **Only in Adjust mode, and only the corners resize.** Drag any corner, like a normal window: the opposite corner stays fixed and the shape stays locked. The edges never resize.
+- `P0` **Only in Adjust mode, and only the corners resize.** Drag any corner (not just the one with the handle), like a normal window: the opposite corner stays fixed and the shape stays locked. The edges never resize.
 - `P1` The diagonal resize cursor appears only after the pointer rests on a corner for a moment (~0.3 s), so it doesn't flicker when you just pass over. Dragging a corner resizes straight away, cursor or not.
 - `P0` The corner grab zone reaches slightly beyond the rounded corner, so it's easy to hit.
 - `P0` Stops at the size limits and the safe margin.
@@ -194,6 +195,7 @@ Each folder has its own rotation interval, set from the right-click menu while t
 | Drag a corner (in Adjust mode) | Resize |
 | Drag outside Adjust mode | Nothing |
 | Click or double-click | Nothing, ever (no accidental actions) |
+| Press and hold (~0.5 s) | Adjust mode (§5.6) |
 | Hover | Nothing, except the resize cursor on the corners |
 
 All `P0`.
@@ -268,7 +270,7 @@ Add Folder…
 ──────────────────────────
 Remove “Inspo”
 ──────────────────────────
-Adjust Widget                       ← "Done" while adjusting (M3)
+Adjust Widget
 Shape               ▸  ✓ Square
                          Portrait
                          Landscape
@@ -286,7 +288,7 @@ Quit Deck6
 | Rotation Interval ▸ | How often this folder changes image | `P0` |
 | Add Folder… | Standard macOS folder picker; adds the folder after the current one | `P0` |
 | Move [↑] [↓] | One row with two arrow buttons that move the current folder up or down the stack. The menu **stays open**, so you can move several places and watch the dots. The arrow that doesn't apply is greyed out (no tooltip). Shown only with 2+ folders | `P0` |
-| Adjust Widget / Done | Enters or leaves Adjust mode (§5.6) | `P0` (M3) |
+| Adjust Widget | Enters Adjust mode (§5.6) | `P0` (M3) |
 | Remove "…" | Removes the folder from the widget (files untouched). No confirmation. | `P0` |
 | Shape ▸ | Square, Portrait, Landscape, Tall, Wide | `P1` |
 | Open at Login | Starts Deck6 when you log in | `P1` |
@@ -515,7 +517,7 @@ flowchart TD
 
 ### Window
 - Agent app: `LSUIElement = YES` in Info.plist, so there's no Dock icon and no menu bar.
-- `NSPanel` with `[.borderless, .nonactivatingPanel]`; `level = CGWindowLevelForKey(.desktopIconWindow) + 1`; `isOpaque = false`; `backgroundColor = .clear`; `hasShadow = true` (call `invalidateShadow()` after resizing); `hidesOnDeactivate = false`.
+- `NSPanel` with `[.borderless, .nonactivatingPanel]`; `level = CGWindowLevelForKey(.desktopIconWindow) + 1`; `isOpaque = false`; `backgroundColor = .clear`; `hasShadow = false` (Deck6 draws its own shadow: a layer with a fixed `shadowPath` in the window's transparent padding); `hidesOnDeactivate = false`.
 - **One desktop:** don't use `.canJoinAllSpaces`. Start with `collectionBehavior = [.stationary, .ignoresCycle]` and verify the window stays on its Space, stays visible with Show Desktop and stays put in Mission Control. If it floats across Spaces, try `.managed`. Fallback: `.canJoinAllSpaces`.
 - **Open again:** in `applicationShouldHandleReopen` (and when a second copy launches, via a distributed notification), temporarily add `.moveToActiveSpace`, order the panel front, pulse it, then restore the normal behavior.
 - **Full-screen Spaces:** macOS has no public API to tell them apart, so Deck6 looks for the Dock's full-screen backdrop window (`CGWindowListCopyWindowInfo`: owner `Dock`, level `kCGDesktopWindowLevel + 1`, covering the display). Owner, level and bounds need no permission. It fails safe: if the list can't be read or nothing matches, the widget is placed normally. While the active Space is full-screen, the panel isn't ordered in; it's shown on the next `activeSpaceDidChangeNotification` that lands on a desktop.
@@ -550,7 +552,7 @@ flowchart TD
   - Trackpad, horizontal: the same, rolling image by image; settle by the halfway rule.
   - A gesture that starts mid-animation reads the cards' presentation layers and continues tracking from there. Each image passed calls Next/Previous on the folder.
   - Wheel (or Shift + wheel): every event is one step; steps arriving mid-animation queue (max 5) and play back to back, quicker when more are waiting.
-- Move and resize (Adjust mode only): custom `mouseDown` / `mouseDragged` tracking with corner hit zones; clamp to the limits and the safe margin on every event. Wiggle: a repeating `transform.rotation` keyframe animation (±1.2°) on the widget layer. Exit on `NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDown)` (no permission needed for mouse events).
+- Move and resize (Adjust mode only): custom `mouseDown` / `mouseDragged` tracking with corner hit zones; clamp to the limits and the safe margin on every event. Wiggle: a repeating `transform` keyframe animation (97% scale, ±1.2°) on the widget layer. Exit on `NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDown)` (no permission needed for mouse events). The 7 s timeout is a one-shot `DispatchWorkItem` that exists only while adjusting.
 - Delayed resize cursor: `NSTrackingArea` on each corner zone; show the cursor after a 0.3 s timer, hide it on exit.
 
 ### System

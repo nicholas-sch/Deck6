@@ -8,7 +8,7 @@ final class WidgetPanel: NSPanel {
         level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopIconWindow)) + 1)
         isOpaque = false
         backgroundColor = .clear
-        hasShadow = true
+        hasShadow = false   // Deck6 draws its own (ShadowView)
         hidesOnDeactivate = false
         isReleasedWhenClosed = false
         isMovable = false
