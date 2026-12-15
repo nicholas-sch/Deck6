@@ -115,7 +115,7 @@ It has no Dock icon and no menu bar icon, never steals focus, and uses almost no
 
 ### 5.6 Adjust mode, moving
 Moving and resizing happen only in **Adjust mode**, so a stray click or drag can never move the widget.
-- `P0` Right-click → **Adjust Widget**, or press and hold the widget (~0.5 s, without moving). The widget shrinks slightly (~97%) and wiggles like iOS icons (a small looping rotation, done by the graphics chip), and one corner handle appears: a bent pill hugging the corner that faces the middle of the screen. With Reduce Motion on, it shrinks but doesn't wiggle.
+- `P0` Right-click → **Adjust**, or press and hold the widget (~0.5 s, without moving). The widget shrinks slightly (~97%) and wiggles like iOS icons (a small looping rotation, done by the graphics chip), and one corner handle appears: a bent pill hugging the corner that faces the middle of the screen. With Reduce Motion on, it shrinks but doesn't wiggle.
 - `P0` In Adjust mode, drag anywhere on the widget except the corners to move it. It follows the pointer live and can be dragged to another display.
 - `P0` Leave Adjust mode by clicking anywhere outside the widget, right-clicking (the menu then opens as usual), or after 7 s without input. There's no Done item. (Noticing the outside click uses a global mouse monitor, which needs no permission.) Switching desktops, sleep, lock and display changes also end it.
 - `P0` Scrolling and rotation are paused in Adjust mode.
@@ -162,7 +162,7 @@ It's the same pattern as macOS's own Wallpaper settings ("Add Folder…").
 ### 6.4 Rotation
 Each folder has its own rotation interval, set from the right-click menu while that folder is showing.
 
-- `P0` **Rotation Interval:** Every 30 Minutes · **Every Hour** (default) · Every 6 Hours · Every Day · Never.
+- `P0` **Change Image** (menu name; "rotation" in this spec): Every 30 Minutes · **Every Hour** (default) · Every 6 Hours · Every Day · Never.
 - `P0` **Random order, like a shuffled deck of cards:** a folder shows every image once, in random order, then reshuffles. The same image never shows twice in a row, even across a reshuffle. Images added to the folder join the current round at a random spot ahead. The shuffled order is saved, so after a restart it carries on where it left off. Shuffling is instant, even with 10,000 images.
 - `P0` Automatic changes use the **image change animation** (§7.3): the current image shrinks and slides away, and the next one grows to fill the widget.
 
@@ -260,7 +260,7 @@ Inspo · 12 of 48                    ← name, then position in grey; click = Sh
 ──────────────────────────
 Move                      [↑] [↓]
 ──────────────────────────
-Rotation Interval   ▸    Every 30 Minutes
+Change Image        ▸    Every 30 Minutes
                        ✓ Every Hour
                          Every 6 Hours
                          Every Day
@@ -268,15 +268,15 @@ Rotation Interval   ▸    Every 30 Minutes
                          Never
 Add Folder…
 ──────────────────────────
-Remove “Inspo”
+Remove “Inspo”                      ← hold ⌥: Remove All Folders
 ──────────────────────────
-Adjust Widget
 Shape               ▸  ✓ Square
                          Portrait
                          Landscape
                          Tall
                          Wide
 ──────────────────────────
+Adjust
 ✓ Open at Login
 About Deck6
 Quit Deck6
@@ -285,11 +285,12 @@ Quit Deck6
 | Item | What it does | Priority |
 |---|---|---|
 | Folder · position | Shows which folder the menu acts on. The position is grey, on the same line. The row highlights like a menu item; clicking it is **Show in Finder** (opens the folder with the current image selected). No tooltip | `P0` |
-| Rotation Interval ▸ | How often this folder changes image | `P0` |
+| Change Image ▸ | How often this folder changes image | `P0` |
 | Add Folder… | Standard macOS folder picker; adds the folder after the current one | `P0` |
 | Move [↑] [↓] | One row with two arrow buttons that move the current folder up or down the stack. The menu **stays open**, so you can move several places and watch the dots. The arrow that doesn't apply is greyed out (no tooltip). Shown only with 2+ folders | `P0` |
-| Adjust Widget | Enters Adjust mode (§5.6) | `P0` (M3) |
+| Adjust | Enters Adjust mode (§5.6) | `P0` (M3) |
 | Remove "…" | Removes the folder from the widget (files untouched). No confirmation. | `P0` |
+| Remove All Folders | Hidden: holding ⌥ (Option) turns Remove "…" into it. Removes every folder (files untouched): back to the first-launch state. No confirmation. Only with 2+ folders | `P0` |
 | Shape ▸ | Square, Portrait, Landscape, Tall, Wide | `P1` |
 | Open at Login | Starts Deck6 when you log in | `P1` |
 | About Deck6 | Standard macOS About window: icon, version, GitHub link | `P1` |
@@ -304,7 +305,7 @@ Quit Deck6
 
 | Situation | What you see | What happens |
 |---|---|---|
-| First launch, no folders | Glass widget with the words "Right-click to add a folder" | Right-click opens the menu |
+| First launch, no folders | Glass widget with **Right-click to add Folder**, then smaller: "Swipe to browse · Hold to adjust" (left out when the widget is too small) | Right-click opens the menu |
 | Folder has no images | **No images in “Inspo”** | Fills in by itself when images arrive |
 | Folder has more than 10,000 images | **Too many images in “Inspo” (max 10,000)** | Shows again once the folder is under the limit |
 | Folder renamed or moved | Nothing changes | The bookmark follows the folder |

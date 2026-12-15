@@ -37,6 +37,10 @@ final class WidgetController: NSObject, NSMenuDelegate {
     private var adjusting = false
     private var adjustTimeoutItem: DispatchWorkItem?
     private var outsideClickMonitor: Any?
+    /// While dragging: where the pointer holds the widget, from its bottom-left corner.
+    private var dragGrab: CGPoint?
+    /// The backing scale the decoded images were made for (a display change may need sharper ones).
+    private var decodedScale: CGFloat = 0
     /// The open menu's arrow row, refreshed when it moves a folder.
     private weak var moveRow: MoveRowView?
     /// Reduce Motion: how far the current trackpad gesture has moved (it steps on release).
@@ -54,6 +58,7 @@ final class WidgetController: NSObject, NSMenuDelegate {
         view.scroll.delegate = self
         view.onAdjustInput = { [weak self] in self?.restartAdjustTimeout() }
         view.onLongPress = { [weak self] in self?.beginAdjust() }
+        view.onDrag = { [weak self] phase in self?.drag(phase) }
         root.onOutsideClick = { [weak self] in self?.endAdjust() }
     }
 
@@ -168,7 +173,10 @@ final class WidgetController: NSObject, NSMenuDelegate {
 
     // MARK: - Window placement (§5.4, §5.5)
 
-    private func placeWindow() {
+    /// Places the window from the config. Returns true if the decoded images were dropped
+    /// (new size or new backing scale), so the caller shows the current image again.
+    @discardableResult
+    private func placeWindow() -> Bool {
         let screen = screenForWidget()
         let usable = screen.visibleFrame
         let maxSide = min(usable.width * 0.45, usable.height * 0.5)
@@ -182,14 +190,21 @@ final class WidgetController: NSObject, NSMenuDelegate {
 
         // The window adds transparent padding for the shadow; the page dots sit in it, on the right.
         let windowFrame = ShadowView.windowFrame(around: frame)
-        if panel.frame.size != windowFrame.size { decoded.removeAll() }
+        var dropped = false
+        if panel.frame.size != windowFrame.size { decoded.removeAll(); dropped = true }
         panel.setFrame(windowFrame, display: true)
+        if panel.backingScaleFactor != decodedScale {
+            decodedScale = panel.backingScaleFactor
+            decoded.removeAll()
+            dropped = true
+        }
         view.cornerRadius = Self.cornerRadius
         root.layoutSubtreeIfNeeded()
 
         widget.display = Self.displayID(screen)
         widget.size = Double(side)
         widget.origin = ConfigPoint(x: Double(ox), y: Double(oy))
+        return dropped
     }
 
     private func screenForWidget() -> NSScreen {
@@ -286,7 +301,7 @@ final class WidgetController: NSObject, NSMenuDelegate {
         dots.setCount(folders.count)
         guard let folder = currentFolder else {
             decoded.removeAll()
-            view.showMessage("Right-click to add a folder")
+            view.showWelcome()
             return
         }
         switch folder.state {
@@ -503,10 +518,16 @@ final class WidgetController: NSObject, NSMenuDelegate {
         if let folder = currentFolder {
             menu.addItem(.separator())
             menu.addItem(item("Remove “\(folder.name)”", #selector(removeFolder)))
+            if folders.count >= 2 {
+                // Hidden alternate: holding Option turns Remove "…" into Remove All Folders.
+                let all = item("Remove All Folders", #selector(removeAllFolders))
+                all.keyEquivalentModifierMask = .option
+                all.isAlternate = true
+                menu.addItem(all)
+            }
         }
         menu.addItem(.separator())
-        menu.addItem(item("Adjust Widget", #selector(beginAdjust)))
-        menu.addItem(.separator())
+        menu.addItem(item("Adjust", #selector(beginAdjust)))
         menu.addItem(item("Quit Deck6", #selector(quit)))
         return menu
     }
@@ -518,7 +539,7 @@ final class WidgetController: NSObject, NSMenuDelegate {
     }
 
     private func intervalItem(for folder: Folder) -> NSMenuItem {
-        let parent = NSMenuItem(title: "Rotation Interval", action: nil, keyEquivalent: "")
+        let parent = NSMenuItem(title: "Change Image", action: nil, keyEquivalent: "")
         let sub = NSMenu()
         sub.autoenablesItems = false
         for interval in RotationInterval.allCases {
@@ -556,14 +577,7 @@ final class WidgetController: NSObject, NSMenuDelegate {
         adjusting = true
         rotationTimer?.invalidate()
         rotationTimer = nil
-        let corner = handleCorner()
-        var tint: CGColor?
-        if let folder = currentFolder, folder.state == .ok, let name = folder.currentName,
-           let image = decoded[cacheKey(folder, name)] {
-            tint = AdjustHandleView.cornerColor(of: image, corner: corner)
-        }
-        root.handle.tint = tint
-        root.setAdjusting(true, handleAt: corner)
+        showHandle()
         // Clicks anywhere else end it. A global monitor sees only other apps' events and needs no permission.
         outsideClickMonitor = NSEvent.addGlobalMonitorForEvents(
             matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] _ in
@@ -572,8 +586,21 @@ final class WidgetController: NSObject, NSMenuDelegate {
         restartAdjustTimeout()
     }
 
+    /// Puts the handle on the corner facing the screen's middle, tinted from the image there.
+    private func showHandle() {
+        let corner = handleCorner()
+        var tint: CGColor?
+        if let folder = currentFolder, folder.state == .ok, let name = folder.currentName,
+           let image = decoded[cacheKey(folder, name)] {
+            tint = AdjustHandleView.cornerColor(of: image, corner: corner)
+        }
+        root.handle.tint = tint
+        root.setAdjusting(true, handleAt: corner)
+    }
+
     private func endAdjust() {
         guard adjusting else { return }
+        if dragGrab != nil { finishDrag() }
         adjusting = false
         adjustTimeoutItem?.cancel()
         adjustTimeoutItem = nil
@@ -590,6 +617,47 @@ final class WidgetController: NSObject, NSMenuDelegate {
         let item = DispatchWorkItem { [weak self] in self?.endAdjust() }
         adjustTimeoutItem = item
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.adjustTimeout, execute: item)
+    }
+
+    // MARK: - Moving (§5.5, §5.6)
+
+    private func drag(_ phase: WidgetView.DragPhase) {
+        guard adjusting else { return }
+        let mouse = NSEvent.mouseLocation
+        switch phase {
+        case .began:
+            let frame = ShadowView.widgetRect(in: panel.frame)
+            dragGrab = CGPoint(x: mouse.x - frame.minX, y: mouse.y - frame.minY)
+        case .moved:
+            guard let grab = dragGrab else { return }
+            restartAdjustTimeout()
+            // Follows the pointer live; held inside the safe margin of the display the pointer is on,
+            // so it can cross to another display.
+            let side = ShadowView.widgetRect(in: panel.frame).width
+            let screen = NSScreen.screens.first(where: { $0.frame.contains(mouse) }) ?? panel.screen ?? screenForWidget()
+            let area = screen.visibleFrame.insetBy(dx: Self.safeMargin, dy: Self.safeMargin)
+            let x = min(max(mouse.x - grab.x, area.minX), max(area.minX, area.maxX - side))
+            let y = min(max(mouse.y - grab.y, area.minY), max(area.minY, area.maxY - side))
+            let window = ShadowView.windowFrame(around: CGRect(x: x, y: y, width: side, height: side))
+            panel.setFrameOrigin(window.origin)
+        case .ended:
+            if dragGrab != nil { finishDrag() }
+            restartAdjustTimeout()
+        }
+    }
+
+    /// Remembers the new display and position, then re-fits to that display's size limits.
+    private func finishDrag() {
+        dragGrab = nil
+        let frame = ShadowView.widgetRect(in: panel.frame)
+        let center = CGPoint(x: frame.midX, y: frame.midY)
+        let screen = NSScreen.screens.first(where: { $0.frame.contains(center) }) ?? panel.screen ?? screenForWidget()
+        let usable = screen.visibleFrame
+        widget.display = Self.displayID(screen)
+        widget.origin = ConfigPoint(x: Double(frame.minX - usable.minX), y: Double(usable.maxY - frame.maxY))
+        if placeWindow() { displayCurrent() }
+        syncConfig()
+        if adjusting { showHandle() }
     }
 
     /// The handle sits on the corner that faces the middle of the screen.
@@ -673,6 +741,17 @@ final class WidgetController: NSObject, NSMenuDelegate {
         store.deleteBag(id: folder.config.id)
         folders.remove(at: currentIndex)
         currentIndex = folders.isEmpty ? 0 : min(currentIndex, folders.count - 1)
+        decoded.removeAll()
+        syncConfig()
+        displayCurrent()
+        scheduleTimer()
+    }
+
+    /// Back to the first-launch state; the folders and their files are untouched.
+    @objc private func removeAllFolders() {
+        for folder in folders { store.deleteBag(id: folder.config.id) }
+        folders.removeAll()
+        currentIndex = 0
         decoded.removeAll()
         syncConfig()
         displayCurrent()

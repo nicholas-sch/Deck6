@@ -83,6 +83,10 @@ final class WidgetView: NSView {
 
     /// Press and hold enters Adjust mode (§5.6).
     var onLongPress: (() -> Void)?
+    /// Dragging in Adjust mode moves the widget (§5.6). The controller reads the pointer itself.
+    var onDrag: ((DragPhase) -> Void)?
+    enum DragPhase { case began, moved, ended }
+    private var dragging = false
     /// Adjust mode (§5.6), set by `RootView.setAdjusting`.
     var isAdjusting = false
 
@@ -120,10 +124,16 @@ final class WidgetView: NSView {
         press.buttonMask = 0x1
         addGestureRecognizer(press)
 
-        showMessage("Right-click to add a folder")
+        showWelcome()
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
+
+    /// The first-launch state shows a short guide under the main line (§9).
+    private var welcome = false
+    private static let welcomeTitle = "Right-click to add Folder"
+    /// Groups of tips, most useful first; groups that don't fit are left out from the end.
+    private static let welcomeTips = [["Swipe to browse", "Hold to adjust"]]
 
     override func layout() {
         super.layout()
@@ -134,6 +144,15 @@ final class WidgetView: NSView {
         stack.cornerRadius = cornerRadius
         let inset: CGFloat = 18
         let width = bounds.width - inset * 2
+        if welcome {
+            // As many tip groups as fit; a small widget shows the main line alone.
+            message.maximumNumberOfLines = 0
+            for groups in stride(from: Self.welcomeTips.count, through: 0, by: -1) {
+                message.attributedStringValue = Self.welcomeText(groups: groups)
+                let fit = message.sizeThatFits(NSSize(width: width, height: .greatestFiniteMagnitude))
+                if fit.height <= bounds.height - inset * 2 { break }
+            }
+        }
         let size = message.sizeThatFits(NSSize(width: width, height: .greatestFiniteMagnitude))
         message.frame = NSRect(x: inset, y: (bounds.height - size.height) / 2,
                                width: width, height: size.height)
@@ -141,8 +160,38 @@ final class WidgetView: NSView {
 
     // MARK: States
 
+    func showWelcome() {
+        welcome = true
+        showPane()
+    }
+
+    private static func welcomeText(groups: Int) -> NSAttributedString {
+        let title = NSMutableParagraphStyle()
+        title.alignment = .center
+        let text = NSMutableAttributedString(string: welcomeTitle, attributes: [
+            .font: NSFont.systemFont(ofSize: 15, weight: .semibold),
+            .foregroundColor: NSColor.labelColor, .paragraphStyle: title])
+        for group in welcomeTips.prefix(groups) {
+            for (i, line) in group.enumerated() {
+                let style = NSMutableParagraphStyle()
+                style.alignment = .center
+                style.paragraphSpacingBefore = i == 0 ? 14 : 3   // a gap between groups
+                text.append(NSAttributedString(string: "\n" + line, attributes: [
+                    .font: NSFont.systemFont(ofSize: 13),
+                    .foregroundColor: NSColor.secondaryLabelColor, .paragraphStyle: style]))
+            }
+        }
+        return text
+    }
+
     func showMessage(_ text: String) {
+        welcome = false
+        message.maximumNumberOfLines = 4
         message.stringValue = text
+        showPane()
+    }
+
+    private func showPane() {
         message.isHidden = false
         glass.isHidden = false
         stack.isHidden = true
@@ -151,7 +200,6 @@ final class WidgetView: NSView {
     }
 
     func showImage(_ image: CGImage) {
-        let wasHidden = stack.isHidden
         message.isHidden = true
         stack.isHidden = false
         stack.showRest(image)
@@ -174,8 +222,35 @@ final class WidgetView: NSView {
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
+    /// Hold enters Adjust mode; keep holding and move to drag straight away. Once the recognizer
+    /// has begun it receives the drag events instead of `mouseDragged`, so it carries the drag.
     @objc private func pressed(_ recognizer: NSPressGestureRecognizer) {
-        if recognizer.state == .began, !isAdjusting { onLongPress?() }
+        switch recognizer.state {
+        case .began:
+            if !isAdjusting { onLongPress?() } else { onAdjustInput?() }
+        case .changed:
+            dragMoved()
+        case .ended, .cancelled, .failed:
+            dragEnded()
+        default:
+            break
+        }
+    }
+
+    private func dragMoved() {
+        guard isAdjusting else { return }
+        if !dragging {
+            dragging = true
+            onDrag?(.began)
+        }
+        onDrag?(.moved)
+    }
+
+    private func dragEnded() {
+        if dragging {
+            dragging = false
+            onDrag?(.ended)
+        }
     }
 
     override func scrollWheel(with event: NSEvent) {
@@ -193,6 +268,15 @@ final class WidgetView: NSView {
         }
         if isAdjusting { onAdjustInput?() }
         // Outside Adjust mode, clicks and double-clicks do nothing (§7.1).
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        // Outside Adjust mode, dragging does nothing (§7.1).
+        dragMoved()
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        dragEnded()
     }
 
     /// Opens the menu beside the widget, vertically centered on it: on the right
