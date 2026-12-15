@@ -1,9 +1,32 @@
 import AppKit
 
-/// The widget's content: glass background, the card stack and a message for empty states.
+/// The panel's content: the widget plus the page-dot gutter on its right (§7.5).
+/// The gutter is transparent, so clicks there fall through to the desktop.
+final class RootView: NSView {
+    let widget = WidgetView(frame: .zero)
+    let dots = PageDotsView(frame: .zero)
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        addSubview(widget)
+        addSubview(dots)
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    override func layout() {
+        super.layout()
+        let side = bounds.height
+        widget.frame = NSRect(x: 0, y: 0, width: side, height: side)
+        dots.frame = NSRect(x: side, y: 0, width: PageDotsView.gutter, height: side)
+    }
+}
+
+/// The widget's content: glass background, the image stack and a message for empty states.
 final class WidgetView: NSView {
     let glass = NSVisualEffectView()
-    let cards = CardStackView(frame: .zero)
+    let stack = StackView(frame: .zero)
+    let scroll = ScrollInterpreter()
     private let message = NSTextField(wrappingLabelWithString: "")
 
     /// Builds the right-click menu on demand.
@@ -19,7 +42,7 @@ final class WidgetView: NSView {
         layer?.masksToBounds = true
         layer?.cornerCurve = .continuous
 
-        glass.material = .popover
+        glass.material = .hudWindow   // chosen by eye from a side-by-side sampler (§5.2)
         glass.blendingMode = .behindWindow
         glass.state = .active   // the panel is never key, so .followsWindowActiveState would look flat
         glass.wantsLayer = true
@@ -27,7 +50,7 @@ final class WidgetView: NSView {
         glass.layer?.cornerCurve = .continuous
         addSubview(glass)
 
-        addSubview(cards)
+        addSubview(stack)
 
         message.alignment = .center
         message.font = .systemFont(ofSize: 13, weight: .medium)
@@ -46,8 +69,8 @@ final class WidgetView: NSView {
         layer?.cornerRadius = cornerRadius
         glass.frame = bounds
         glass.layer?.cornerRadius = cornerRadius
-        cards.frame = bounds
-        cards.cornerRadius = cornerRadius
+        stack.frame = bounds
+        stack.cornerRadius = cornerRadius
         let inset: CGFloat = 18
         let width = bounds.width - inset * 2
         let size = message.sizeThatFits(NSSize(width: width, height: .greatestFiniteMagnitude))
@@ -61,29 +84,30 @@ final class WidgetView: NSView {
         message.stringValue = text
         message.isHidden = false
         glass.isHidden = false
-        cards.isHidden = true
-        cards.show(nil)
+        stack.isHidden = true
+        stack.showRest(nil)
         needsLayout = true
         window?.invalidateShadow()
     }
 
     func showImage(_ image: CGImage) {
-        let wasHidden = cards.isHidden
+        let wasHidden = stack.isHidden
         message.isHidden = true
-        cards.isHidden = false
-        cards.show(image)
+        stack.isHidden = false
+        stack.showRest(image)
         // The image covers the glass completely at rest, so skip the blur work.
         glass.isHidden = true
         if wasHidden { window?.invalidateShadow() }
     }
 
-    /// Plays the "next" change. The glass shows around the shrunk images, then hides again.
-    func playNext(_ image: CGImage, duration: CFTimeInterval, completion: @escaping () -> Void) {
-        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        if !reduceMotion { glass.isHidden = false }
-        cards.playNext(image, duration: duration, reduceMotion: reduceMotion) { [weak self] in
-            if self?.message.isHidden == true { self?.glass.isHidden = true }
-            completion()
+    /// While scrolling or changing images the glass shows around the shrunk cards.
+    func setMoving(_ moving: Bool) {
+        if moving {
+            glass.isHidden = false
+            message.isHidden = true
+            stack.isHidden = false
+        } else if !stack.hasImage {
+            glass.isHidden = false
         }
     }
 
@@ -107,6 +131,10 @@ final class WidgetView: NSView {
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
+    override func scrollWheel(with event: NSEvent) {
+        scroll.handle(event)
+    }
+
     override func rightMouseDown(with event: NSEvent) {
         popUpMenu(with: event)
     }
@@ -118,8 +146,19 @@ final class WidgetView: NSView {
         // Clicks and double-clicks do nothing (§7.1). Moving arrives in M3.
     }
 
+    /// Opens the menu beside the widget, vertically centered on it: on the right
+    /// (past the page dots) where there's room, otherwise on the left (§8).
     private func popUpMenu(with event: NSEvent) {
         guard let menu = menuProvider?() else { return }
-        NSMenu.popUpContextMenu(menu, with: event, for: self)
+        let gap: CGFloat = PageDotsView.gutter + 6
+        // Vertically centered on the widget.
+        var point = NSPoint(x: bounds.maxX + gap, y: bounds.midY + menu.size.height / 2)
+        if let window = window, let screen = window.screen {
+            let right = window.convertPoint(toScreen: convert(point, to: nil))
+            if right.x + menu.size.width > screen.visibleFrame.maxX {
+                point.x = bounds.minX - 6 - menu.size.width
+            }
+        }
+        menu.popUp(positioning: nil, at: point, in: self)
     }
 }

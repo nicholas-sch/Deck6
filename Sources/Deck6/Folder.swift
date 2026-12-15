@@ -23,6 +23,9 @@ final class Folder {
     private(set) var bag: ShuffleBag
     /// Images that failed to decode this session; skipped until the app restarts.
     private var unreadable: Set<String> = []
+    /// The next round's order, made early when the current round is on its last image, so the
+    /// next image is always known in advance (for pre-decoding and the swipe preview).
+    private var nextRound: [String]?
 
     init(config: FolderConfig, bag: ShuffleBag?) {
         self.config = config
@@ -48,9 +51,15 @@ final class Folder {
 
     /// The image `advance()` will show next, if it's already known (for pre-decoding).
     var peekNext: String? {
+        guard !bag.order.isEmpty else { return nil }
         let i = bag.position + 1
-        return bag.order.indices.contains(i) ? bag.order[i] : nil
+        if bag.order.indices.contains(i) { return bag.order[i] }
+        if nextRound == nil { nextRound = Self.newRound(from: bag.order, avoidingFirst: bag.current) }
+        return nextRound?.first
     }
+
+    /// The image `retreat()` would go back to: the last one shown, if any (up to 50 back).
+    var peekPrevious: String? { bag.history.last }
 
     // MARK: Location
 
@@ -161,6 +170,7 @@ final class Folder {
             bag.position = position
         }
         bag.history.removeAll { !names.contains($0) }
+        if let round = nextRound, Set(round) != names { nextRound = nil }
         config.currentImage = bag.current
     }
 
@@ -180,9 +190,24 @@ final class Folder {
         }
         bag.position += 1
         if bag.position >= bag.order.count {
-            bag.order = Self.newRound(from: bag.order, avoidingFirst: previous)
+            bag.order = nextRound ?? Self.newRound(from: bag.order, avoidingFirst: previous)
             bag.position = 0
+            nextRound = nil
         }
+        config.currentImage = bag.current
+        return bag.current
+    }
+
+    /// Steps back to the last image shown (§7.3 Previous). Returns it, or nil if there's none.
+    @discardableResult
+    func retreat() -> String? {
+        guard let previous = bag.history.popLast() else { return nil }
+        // Put it right before the current image, so Next returns to where you were.
+        if let i = bag.order.firstIndex(of: previous) {
+            bag.order.remove(at: i)
+            if i < bag.position { bag.position -= 1 }
+        }
+        bag.order.insert(previous, at: bag.position)
         config.currentImage = bag.current
         return bag.current
     }
@@ -190,6 +215,7 @@ final class Folder {
     /// Drops an image that can't be opened. Returns the new current image, if any.
     func markUnreadable(_ name: String) -> String? {
         unreadable.insert(name)
+        nextRound = nil
         guard let i = bag.order.firstIndex(of: name) else { return bag.current }
         bag.order.remove(at: i)
         if i < bag.position { bag.position -= 1 }

@@ -1,7 +1,7 @@
 ---
 title: "Deck6 — Product & Technical Spec"
 status: final draft
-version: 1.3
+version: 1.4
 updated: 2026-12-15
 platform: macOS 13+
 tags:
@@ -78,9 +78,9 @@ It has no Dock icon and no menu bar icon, never steals focus, and uses almost no
 
 ### 5.2 Look
 - `P0` **Apple's rounded-square shape** (the "squircle"): corners ease into the edges with continuous curvature, like app icons and widgets.
-- `P0` **Corner radius scales with size**, like Apple's widgets: about 11% of the short side, between 18 and 32 pt. Fixed by design, not a user setting.
+- `P0` **Corner radius scales with size**, like Apple's widgets: about 15% of the short side, between 22 and 48 pt (≈ 36 pt at the default size). Fixed by design, not a user setting.
 - `P0` At rest, the image **fills the widget edge to edge**.
-- `P0` **Glass background**, visible only around the images during a scroll or an image change, and behind empty or placeholder states. It's the native macOS blur (nearly free on macOS), follows Light/Dark mode and turns solid when "Reduce transparency" is on.
+- `P0` **Glass background**, visible only around the images during a scroll or an image change, and behind empty or placeholder states. It's the native macOS blur (nearly free on macOS), the HUD material at full strength (picked by eye from a side-by-side comparison), following Light/Dark mode. It turns solid when "Reduce transparency" is on.
 - `P0` **Soft shadow**: the subtle native window shadow, so the widget stands apart from busy wallpapers.
 
 ### 5.3 Shapes
@@ -113,11 +113,15 @@ It has no Dock icon and no menu bar icon, never steals focus, and uses almost no
 - `P1` **Magnetic margins:** let go within 24 pt of a margin and the widget glides onto it.
 - `P0` Position, size and display are remembered. If that display is missing at launch, the widget moves to the main display at the same relative position.
 
-### 5.6 Moving
-- `P0` Drag anywhere on the widget except the corners (edges included) to move it. It follows the pointer live and can be dragged to another display.
+### 5.6 Adjust mode, moving
+Moving and resizing happen only in **Adjust mode**, so a stray click or drag can never move the widget.
+- `P0` Right-click → **Adjust Widget**. The widget shrinks slightly (~97%) and wiggles like iOS icons (a small looping rotation, done by the graphics chip), and small corner handles appear.
+- `P0` In Adjust mode, drag anywhere on the widget except the corners to move it. It follows the pointer live and can be dragged to another display.
+- `P0` Leave Adjust mode by clicking anywhere outside the widget, choosing **Done** in the right-click menu, or after 30 s without input. (Noticing the outside click uses a global mouse monitor, which needs no permission.)
+- `P0` Outside Adjust mode, dragging the widget does nothing.
 
 ### 5.7 Resizing
-- `P0` **Only the corners resize.** Drag any corner, like a normal window: the opposite corner stays fixed and the shape stays locked. The edges never resize.
+- `P0` **Only in Adjust mode, and only the corners resize.** Drag any corner, like a normal window: the opposite corner stays fixed and the shape stays locked. The edges never resize.
 - `P1` The diagonal resize cursor appears only after the pointer rests on a corner for a moment (~0.3 s), so it doesn't flicker when you just pass over. Dragging a corner resizes straight away, cursor or not.
 - `P0` The corner grab zone reaches slightly beyond the rounded corner, so it's easy to hit.
 - `P0` Stops at the size limits and the safe margin.
@@ -168,7 +172,7 @@ Each folder has its own rotation interval, set from the right-click menu while t
 - While the screen is off or locked, nothing changes (nobody would see it), but the clock keeps running.
 - Folders out of view follow the same rule. If a folder's time passed while you were looking at another one, it's **already showing its new image** when you scroll to it; nothing changes in front of you.
 - A change never interrupts a scroll, drag or resize. It waits until you're done.
-- **Next Image** and horizontal swipes restart that folder's clock.
+- Swipes and Shift + wheel steps restart that folder's clock.
 
 *Example:* rotation Every Day. An image appears Monday 08:00. The Mac sleeps from Monday 23:00 to Tuesday 08:30. On waking, 24.5 hours have passed, so the next image shows at once, and the following change is due Wednesday 08:30.
 
@@ -186,8 +190,9 @@ Each folder has its own rotation interval, set from the right-click menu while t
 | Scroll up/down (trackpad or mouse wheel) | Previous / next folder |
 | Scroll left/right (trackpad, or Shift + mouse wheel) | Previous / next image in this folder |
 | Right-click, Control-click or two-finger click | Menu (§8) |
-| Drag | Move |
-| Drag a corner | Resize |
+| Drag (in Adjust mode) | Move |
+| Drag a corner (in Adjust mode) | Resize |
+| Drag outside Adjust mode | Nothing |
 | Click or double-click | Nothing, ever (no accidental actions) |
 | Hover | Nothing, except the resize cursor on the corners |
 
@@ -196,22 +201,30 @@ All `P0`.
 - A gesture locks to the direction it starts in, so a vertical swipe never changes the image by accident.
 
 ### 7.2 Switching folders
-- `P0` **Trackpad:** the stack follows your fingers. Keep dragging and it carries on into the next folders; a quick flick moves one folder. When you let go, it snaps to the nearest folder.
-- `P0` **Mouse wheel:** the first click moves one folder right away. Keep scrolling and it keeps stepping, about three folders per second and never faster than the animation, then stops when you stop. No runaway scrolling, but still quick.
+- `P0` **Trackpad:** the stack follows your fingers (movement counts 1.5×, so a short swipe goes a long way). Keep dragging and it rolls on through the folders. When you let go it **lands at once**, with no lingering glide (macOS's momentum is ignored):
+  - A tiny flick (under ~14 pt) does nothing at all: the card doesn't even shrink.
+  - A slow release settles on the nearest folder; small fidgets never commit.
+  - A **flick** (any fast gesture shorter than ~1.6 folders, or a steady swipe) moves exactly one folder.
+  - **Sent rolling:** a slow drag let go with a flick (release clearly faster than the gesture's average) carries **one** folder further. A landing never wraps all the way round (with few folders that looks like a jump).
+  - Touching again while it lands catches it.
+  - **Never shows an empty card:** a folder whose image isn't decoded yet resists like the end of a list (a quarter of the movement, at most ~10% of a step) and a landing or wheel step toward it becomes a small bounce. It lets go as soon as the image is ready. Images move with their cards, so the picture on screen never switches mid-scroll.
+- `P0` **Mouse wheel:** every notch moves one folder, at a steady pace. At most one notch waits while a slide plays, so it never runs ahead of the wheel; a notch during the settle slides on at once.
 - `P0` **Wraps around:** after the last folder comes the first, like the iPhone stack.
 - `P0` With only one folder, vertical scrolling does nothing and no dots appear.
 
 ### 7.3 Switching images: the image change animation
 Changing images uses the same language as the stack (§7.4): shrink, move, grow, with the glass showing in between.
 
-- `P0` **Next** (~0.45 s):
-  1. The current image shrinks to ~90%, its corners staying concentric with the widget's, and the glass shows around it.
-  2. It slides off to the left with a soft shadow. The next image is waiting underneath, already decoded, at ~86%.
+- `P0` **Next** (~0.6 s):
+  1. The current image shrinks to ~86%, its corners shrinking in proportion (same shape as the widget), and the glass shows around it.
+  2. It slides off to the left with a soft shadow. The next image is waiting underneath, already decoded, at ~70%, clearly smaller.
   3. The next image grows to fill the widget.
-- `P0` **Previous:** the mirror. The current image shrinks, the previous image enters shrunk from the left on top, then grows to fill the widget (~0.45 s).
-- `P0` **Trackpad:** the current image shrinks and follows your fingers. Let go past ~30% of the width, or flick, and it completes; otherwise it drops back into place. Keep swiping to go through more images.
-- `P0` **Shift + mouse wheel:** one image per click, repeating like §7.2 if you keep scrolling.
-- `P0` Automatic changes and **Next Image** play the same animation, a little slower (~0.6 s).
+- `P0` **Previous:** the mirror. The current image shrinks, the previous image enters shrunk from the left on top, then grows to fill the widget (~0.6 s).
+- `P0` While the top image slides away, the one underneath grows from ~70% to ~86%. When the slide ends it sits exactly where the top image started, so changes **roll on** seamlessly.
+- `P0` **Trackpad:** the current image shrinks and follows your fingers (2×, so small fidgets show). Keep swiping and it rolls through more images. On release it lands at once by the same rules as §7.2 (slow: nearest image; flick: one image; sent rolling: one more). Each image passed counts as one Next or Previous.
+- `P0` **Shift + mouse wheel:** every notch is one image, queued like §7.2.
+- `P0` Automatic changes play the same animation, a little slower (~0.8 s).
+- `P0` An image that isn't decoded yet resists like §7.2 instead of showing an empty card.
 - `P0` **Previous** steps back through images this folder already showed. Deck6 remembers the last 50 (just their file names); past that, the image bounces back. **Next** never runs out, because the shuffle keeps going.
 - With **Reduce Motion** on, a simple crossfade replaces it.
 - No page dots for images.
@@ -220,42 +233,42 @@ Changing images uses the same language as the stack (§7.4): shrink, move, grow,
 Used when switching folders.
 
 1. **At rest:** the image fills the widget.
-2. **Scroll starts:** the image shrinks to ~90%, revealing the glass background. Its corners stay **concentric** with the widget's (inner radius = outer radius − gap). The dots fade in.
-3. **While swiping:** the column of images (previous folder above, next folder below, ~6% gap) slides with your fingers.
-4. **Release:** past ~30% of the way, or after a quick flick, it springs to the next one; otherwise it springs back. It settles in ~0.4 s with barely any overshoot.
+2. **Scroll starts:** the image shrinks just a little, to ~95%, revealing the glass background. Its corner radius shrinks **in proportion**, so it keeps the widget's shape. The dots fade in.
+3. **While swiping:** the column of images (previous folder above, next folder below) slides with your fingers. Size follows position: the folder you leave keeps shrinking down to ~80% at the halfway point, while the one you scroll to grows in mirror image, back to ~95% as it reaches the middle.
+4. **Release:** it lands at once on the folder chosen by §7.2, settling in ~0.2 s per folder with barely any overshoot.
 5. **Settle:** the new image grows back to fill the widget (~0.2 s). The dots fade out 1 s later.
 
-- A wheel step plays the same sequence automatically (~0.5 s).
+- A wheel step plays the same sequence automatically (~0.5 s); queued steps glide on without growing in between.
+- **Never blocks a scroll:** touching the trackpad mid-animation catches the stack where it is on screen and follows from there. A swipe in the *other* direction (e.g. vertical during an image change) waits for the running animation to finish, then starts smoothly; snapping the animation to rest looks like a cut. Automatic changes also finish first (under a second).
 - With **Reduce Motion** on, a simple crossfade replaces it.
 - Target: a steady **60 fps** on the dev Mac. Only position, size and opacity are animated, which the graphics chip handles.
 
 ### 7.5 Page dots
 - `P0` A vertical column of dots just **outside the widget's right edge**, vertically centered, like the iPhone stack.
 - `P0` One dot per folder (max 6). The current folder's dot is solid white; the others are faint. A soft shadow keeps them visible on light wallpapers.
-- `P0` They fade in when a vertical scroll starts. The highlight slides between dots as you swipe and jumps back to the top when the stack wraps around. They fade out 1 s after the last scroll.
+- `P0` They fade in when a vertical scroll starts. The dots switch **like lights**: as the nearest folder changes, its dot lights up and the previous one dims (a quick ~0.1 s fade). Nothing slides. They fade out 1 s after the last scroll. They also show while the right-click menu is open.
 - `P0` Shown only with 2 or more folders.
 
 ## 8. Right-click menu
 
-The only settings UI. A standard macOS menu: it looks and behaves like Finder's right-click menu and follows Light/Dark mode.
+The only settings UI. It opens beside the widget, vertically centered on it: to the right (past the dots) where there's room, otherwise to the left. A standard macOS menu: it looks and behaves like Finder's right-click menu and follows Light/Dark mode.
 
 ```text
-Inspo · 12 of 48                    ← current folder and image (greyed out)
+Inspo · 12 of 48                    ← name, then position in grey; click = Show in Finder
 ──────────────────────────
-Next Image
-Show in Finder
+Move                      [↑] [↓]
+──────────────────────────
 Rotation Interval   ▸    Every 30 Minutes
                        ✓ Every Hour
                          Every 6 Hours
                          Every Day
                          ───────────
                          Never
-──────────────────────────
 Add Folder…
-Move Up
-Move Down
+──────────────────────────
 Remove “Inspo”
 ──────────────────────────
+Adjust Widget                       ← "Done" while adjusting (M3)
 Shape               ▸  ✓ Square
                          Portrait
                          Landscape
@@ -269,19 +282,19 @@ Quit Deck6
 
 | Item | What it does | Priority |
 |---|---|---|
-| Folder · position | Shows which folder the menu acts on | `P0` |
-| Next Image | Shows the next image now | `P0` |
-| Show in Finder | Opens the folder with the current image selected | `P0` |
+| Folder · position | Shows which folder the menu acts on. The position is grey, on the same line. The row highlights like a menu item; clicking it is **Show in Finder** (opens the folder with the current image selected). No tooltip | `P0` |
 | Rotation Interval ▸ | How often this folder changes image | `P0` |
 | Add Folder… | Standard macOS folder picker; adds the folder after the current one | `P0` |
-| Move Up / Move Down | Moves the current folder in the stack | `P0` |
+| Move [↑] [↓] | One row with two arrow buttons that move the current folder up or down the stack. The menu **stays open**, so you can move several places and watch the dots. The arrow that doesn't apply is greyed out (no tooltip). Shown only with 2+ folders | `P0` |
+| Adjust Widget / Done | Enters or leaves Adjust mode (§5.6) | `P0` (M3) |
 | Remove "…" | Removes the folder from the widget (files untouched). No confirmation. | `P0` |
 | Shape ▸ | Square, Portrait, Landscape, Tall, Wide | `P1` |
 | Open at Login | Starts Deck6 when you log in | `P1` |
 | About Deck6 | Standard macOS About window: icon, version, GitHub link | `P1` |
 | Quit Deck6 | Quits completely | `P0` |
 
-- Items that don't apply are **hidden**: no Next Image with fewer than 2 images, no Move Up on the first folder, no folder items on an empty widget.
+- No **Next Image** item: swipes and Shift + wheel cover it.
+- Items that don't apply are **hidden** (no folder items on an empty widget), except the Move arrows, which are greyed out at the ends.
 - "Add Folder…" is the exception: at 6 folders it's greyed out with a tooltip, so the limit is explained.
 - On a missing folder, the menu shows **Locate “Inspo”…** instead of the image items.
 
@@ -452,7 +465,7 @@ Claude Code writes the code; you test, give feedback and make the calls. A sessi
 - **Done when:** flipping folders and images feels like the iPhone stack on a trackpad *and* a mouse
 
 ### M3 — Widget behavior (MVP: all `P0` done) · 1–2 sessions
-- Move, corner resize, size limits, safe margin, multiple displays
+- Adjust mode (wiggle, Done), move, corner resize, size limits, safe margin, multiple displays
 - Live folder updates, missing/empty placeholders, sleep and lock handling
 - **Done when:** every `P0` item works and the performance budget (§11) is met
 
@@ -466,13 +479,14 @@ Claude Code writes the code; you test, give feedback and make the calls. A sessi
 
 ### Later
 - More than one widget (max 4)
-- Drag-to-reorder folders in a small "Edit Folders" window
 - Smart crop: keep faces and subjects in frame with Apple's on-device Vision framework (about one session)
 - Glass rim: a hairline Liquid Glass-style edge highlight (evaluate after v1.0)
 - Better separation from the wallpaper (glass rim, stronger shadow or darker edge)
 - Double-click to hide the image (the widget goes transparent)
 - Videos and GIFs mixed into folders
-- Lock Position
+- **Drop a folder on the widget to add it.** Cheap with public APIs (the panel accepts file drops; no permission). Risk: a drag between Finder windows that ends on the widget by accident adds a folder; acceptable because adding is harmless and Remove undoes it, or accept drops only in Adjust mode. Needs a confirmation (a short pulse and the new folder sliding in) and a message when the widget is full. Dropping *images* to copy or move them into a folder is out: Deck6 never writes to user folders.
+- Animate Move ↑ / Move ↓ (the folder visibly trades places).
+- **Rearrange view:** a menu item that expands the widget to show all its folders at once (images shrunk to fit inside the safe area), where you drag folders into a new order. Would replace Move ↑ / Move ↓.
 - Notarization and Homebrew, if people use it
 
 ### Risks to check early
@@ -510,8 +524,8 @@ flowchart TD
 
 ### Drawing
 - Squircle: `layer.cornerCurve = .continuous`.
-- Glass: `NSVisualEffectView` with `blendingMode = .behindWindow` and `state = .active` (the panel is never key, so the default state would render it flat). Hidden while an image fully covers it.
-- Concentric corners: animate the image layer's `bounds` and `cornerRadius` together, not a scale transform.
+- Glass: `NSVisualEffectView` with `material = .sidebar` (light tint; blur strength isn't adjustable with public API), `blendingMode = .behindWindow` and `state = .active` (the panel is never key, so the default state would render it flat). Hidden while an image fully covers it.
+- Proportional corners: animate the image layer's `bounds` and `cornerRadius` together (radius × the same scale), not a scale transform.
 - Animation: Core Animation, animating position, bounds, corner radius, opacity and shadow only. Two animations: the stack (folders, vertical) and the image change (images, horizontal).
 - Image change: two image layers plus a shadow layer, one keyframe group each. The outgoing layer's `bounds` and `cornerRadius` shrink (0–30%), then its `position` slides off left (20–75%); the incoming layer waits smaller underneath, already decoded, and grows to fill (65–100%). For Previous, the incoming layer enters shrunk from the left on top, then grows. The glass is shown for the duration.
 
@@ -531,11 +545,12 @@ flowchart TD
 
 ### Input
 - `scrollWheel(with:)`: `hasPreciseScrollingDeltas` tells trackpad from wheel.
-  - Trackpad, vertical: the strip tracks the fingers continuously across folders; on release, snap to the nearest folder, with flick velocity adding at most one more. Ignore leftover momentum after the snap.
-  - Trackpad, horizontal: the current image shrinks and tracks the fingers; complete past ~30% of the width or on a flick, otherwise it slides back and grows to fill. Continued swiping starts the next image.
-  - Wheel (or Shift + wheel): the first event steps immediately; continuous input repeats about every 0.3 s; 0.25 s without input ends the run.
-  - Lock the axis on the first events of a gesture.
-- Move and resize: custom `mouseDown` / `mouseDragged` tracking with corner hit zones only; clamp to the limits and the safe margin on every event.
+  - Trackpad deltas × 1.5 vertical, × 2 horizontal. Lock the axis after ~6 pt of movement.
+  - Trackpad, vertical: the strip tracks the fingers and rolls across folders (re-centering on the nearest one past half a step). On `.ended`, measure the finger speed over the last ~80 ms and pick the landing card at once: under ~2 cards/s → nearest; otherwise the next card in the release direction, plus one more only if the gesture covered ≥ 1.6 cards and the release is ≥ 10 cards/s and ≥ 2.5× its average speed. Vertical landings are capped at half the folder count, so they never wrap round. Gestures under 14 pt are ignored. Momentum events are ignored. A `.began` during the landing catches the stack.
+  - Trackpad, horizontal: the same, rolling image by image; settle by the halfway rule.
+  - A gesture that starts mid-animation reads the cards' presentation layers and continues tracking from there. Each image passed calls Next/Previous on the folder.
+  - Wheel (or Shift + wheel): every event is one step; steps arriving mid-animation queue (max 5) and play back to back, quicker when more are waiting.
+- Move and resize (Adjust mode only): custom `mouseDown` / `mouseDragged` tracking with corner hit zones; clamp to the limits and the safe margin on every event. Wiggle: a repeating `transform.rotation` keyframe animation (±1.2°) on the widget layer. Exit on `NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDown)` (no permission needed for mouse events).
 - Delayed resize cursor: `NSTrackingArea` on each corner zone; show the cursor after a 0.3 s timer, hide it on exit.
 
 ### System

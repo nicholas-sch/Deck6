@@ -5,7 +5,7 @@ final class WidgetController: NSObject, NSMenuDelegate {
     static let maxFolders = 6
     static let safeMargin: CGFloat = 16
     static let minSide: CGFloat = 140
-    static let autoChangeDuration: CFTimeInterval = 0.6
+    static let autoChangeDuration: CFTimeInterval = 0.8
 
     private let store: ConfigStore
     private var widget = WidgetConfig.makeDefault()
@@ -13,11 +13,15 @@ final class WidgetController: NSObject, NSMenuDelegate {
     private var currentIndex = 0
 
     private let panel: WidgetPanel
-    private let view: WidgetView
+    private let root: RootView
+    private var view: WidgetView { root.widget }
+    private var dots: PageDotsView { root.dots }
     private let loader = ImageLoader()
 
-    /// Decoded images, keyed by "<folder-id>/<file name>". Holds the current and next image only.
+    /// Decoded images, keyed by "<folder-id>/<file name>". At rest: the visible folder's current,
+    /// next and previous image, plus the current image of the folders above and below (§6.3).
     private var decoded: [String: CGImage] = [:]
+    private var decoding: Set<String> = []
     private var displayToken = 0
 
     private var rotationTimer: Timer?
@@ -25,14 +29,21 @@ final class WidgetController: NSObject, NSMenuDelegate {
     private var displayAsleep = false
     private var screenLocked = false
     private var menuOpen = false
+    /// The open menu's arrow row, refreshed when it moves a folder.
+    private weak var moveRow: MoveRowView?
+    /// Reduce Motion: how far the current trackpad gesture has moved (it steps on release).
+    fileprivate var reducedTravel: CGFloat = 0
 
     init(store: ConfigStore) {
         self.store = store
         panel = WidgetPanel(frame: NSRect(x: 0, y: 0, width: 240, height: 240))
-        view = WidgetView(frame: NSRect(x: 0, y: 0, width: 240, height: 240))
+        root = RootView(frame: NSRect(x: 0, y: 0, width: 240, height: 240))
         super.init()
-        panel.contentView = view
+        panel.contentView = root
         view.menuProvider = { [weak self] in self?.buildMenu() ?? NSMenu() }
+        view.stack.dataSource = self
+        view.stack.delegate = self
+        view.scroll.delegate = self
     }
 
     private var currentFolder: Folder? {
@@ -157,10 +168,13 @@ final class WidgetController: NSObject, NSMenuDelegate {
         let oy = min(max(CGFloat(widget.origin.y), m), max(m, usable.height - m - side))
         let frame = NSRect(x: usable.minX + ox, y: usable.maxY - oy - side, width: side, height: side)
 
-        if panel.frame.size != frame.size { decoded.removeAll() }
-        panel.setFrame(frame, display: true)
-        view.cornerRadius = min(max(side * 0.11, 18), 32)
-        view.layoutSubtreeIfNeeded()
+        // The window also holds the page-dot gutter to the widget's right (inside the safe margin).
+        var windowFrame = frame
+        windowFrame.size.width += PageDotsView.gutter
+        if panel.frame.size != windowFrame.size { decoded.removeAll() }
+        panel.setFrame(windowFrame, display: true)
+        view.cornerRadius = min(max(side * 0.15, 22), 48)
+        root.layoutSubtreeIfNeeded()
         panel.invalidateShadow()
 
         widget.display = Self.displayID(screen)
@@ -200,30 +214,66 @@ final class WidgetController: NSObject, NSMenuDelegate {
             return
         }
         guard let url = folder.imageURL(name) else { completion(nil); return }
+        decoding.insert(key)
         loader.load(url, pixelSize: pixelSize) { [weak self] image in
+            self?.decoding.remove(key)
             if let image = image { self?.decoded[key] = image }
             completion(image)
         }
     }
 
-    /// Keeps only the current and next image of the visible folder decoded, then pre-decodes the next.
+    /// Returns an image if it's decoded; otherwise starts decoding it and refreshes the stack's
+    /// slots when it's ready.
+    private func cachedOrRequest(_ folder: Folder, _ name: String?) -> CGImage? {
+        guard folder.state == .ok, let name = name else { return nil }
+        let key = cacheKey(folder, name)
+        if let image = decoded[key] { return image }
+        if !decoding.contains(key) {
+            image(for: folder, name) { [weak self] image in
+                if image != nil { self?.view.stack.reloadSlots() }
+            }
+        }
+        return nil
+    }
+
+    private func neighborFolder(_ offset: Int) -> Folder? {
+        guard folders.count >= 2 else { return nil }
+        let n = folders.count
+        return folders[((currentIndex + offset) % n + n) % n]
+    }
+
+    /// Keeps only what's needed decoded (§6.3): this folder's current, next and previous image
+    /// and the current image of the folders above and below. Pre-decodes whatever is missing.
     private func trimCacheAndPreload() {
-        guard let folder = currentFolder, let current = folder.currentName else {
+        guard !view.stack.isBusy else { return }
+        guard let folder = currentFolder else {
             decoded.removeAll()
             return
         }
-        var keep: Set<String> = [cacheKey(folder, current)]
-        if let next = folder.peekNext { keep.insert(cacheKey(folder, next)) }
-        decoded = decoded.filter { keep.contains($0.key) }
-        if let next = folder.peekNext, decoded[cacheKey(folder, next)] == nil {
-            image(for: folder, next) { _ in }
+        var wanted: [(Folder, String)] = []
+        if folder.state == .ok {
+            for name in [folder.currentName, folder.peekNext, folder.peekPrevious].compactMap({ $0 }) {
+                wanted.append((folder, name))
+            }
         }
+        for offset in [-1, 1] {
+            if let other = neighborFolder(offset), other !== folder, other.state == .ok, let name = other.currentName {
+                wanted.append((other, name))
+            }
+        }
+        let keep = Set(wanted.map { cacheKey($0.0, $0.1) })
+        decoded = decoded.filter { keep.contains($0.key) }
+        for (f, name) in wanted { _ = cachedOrRequest(f, name) }
     }
 
     /// Shows the visible folder's current image (or its state message) without animation.
     private func displayCurrent() {
+        // Never interrupt a scroll or an image change; it calls back here when done.
+        guard !view.stack.isBusy else { return }
         displayToken += 1
         let token = displayToken
+        view.stack.centerFolder = currentIndex
+        dots.setCount(folders.count)
         guard let folder = currentFolder else {
             decoded.removeAll()
             view.showMessage("Right-click to add a folder")
@@ -254,9 +304,9 @@ final class WidgetController: NSObject, NSMenuDelegate {
         }
     }
 
-    /// Moves the visible folder to its next image with the card animation (§7.3).
-    private func advanceCurrent() {
-        guard let folder = currentFolder else { return }
+    /// Moves the visible folder to its next image with the image change animation (§7.3).
+    private func advanceCurrent(duration: CFTimeInterval = WidgetController.autoChangeDuration) {
+        guard let folder = currentFolder, !view.stack.isBusy else { return }
         folder.scan()
         guard folder.state == .ok, folder.imageCount > 1, let name = folder.advance() else {
             displayCurrent()
@@ -265,11 +315,12 @@ final class WidgetController: NSObject, NSMenuDelegate {
         }
         folder.config.lastChanged = Date()
         persist(folder)
-        showAdvanced(folder, name, attempts: 0)
+        showAdvanced(folder, name, attempts: 0, direction: 1, duration: duration)
         scheduleTimer()
     }
 
-    private func showAdvanced(_ folder: Folder, _ name: String, attempts: Int) {
+    private func showAdvanced(_ folder: Folder, _ name: String, attempts: Int,
+                              direction: Int = 1, duration: CFTimeInterval = WidgetController.autoChangeDuration) {
         displayToken += 1
         let token = displayToken
         image(for: folder, name) { [weak self] image in
@@ -285,13 +336,12 @@ final class WidgetController: NSObject, NSMenuDelegate {
                 }
                 return
             }
-            if self.view.cards.isHidden || !self.view.cards.hasImage {
+            if self.view.stack.isHidden || !self.view.stack.hasImage || self.view.stack.isBusy {
                 self.view.showImage(image)
                 self.trimCacheAndPreload()
                 return
             }
-            self.view.playNext(image, duration: Self.autoChangeDuration) {
-                [weak self] in
+            self.view.stack.stepImage(direction, to: image, duration: duration) { [weak self] in
                 self?.trimCacheAndPreload()
                 self?.scheduleTimer()
             }
@@ -322,7 +372,7 @@ final class WidgetController: NSObject, NSMenuDelegate {
     @objc private func rotationDue() {
         rotationTimer = nil
         // Never change in front of an open menu or during an animation; both reschedule when done.
-        guard screenAvailable, !menuOpen, !view.cards.isAnimating else { return }
+        guard screenAvailable, !menuOpen, !view.stack.isBusy else { return }
         guard let folder = currentFolder, let seconds = folder.config.interval.seconds else { return }
         let last = folder.config.lastChanged ?? Date()
         if Date().timeIntervalSince(last) >= seconds - 1 {
@@ -403,27 +453,31 @@ final class WidgetController: NSObject, NSMenuDelegate {
 
         if let folder = currentFolder {
             folder.scan()
-            let header: String
-            if folder.state == .ok {
-                header = "\(folder.name) · \(folder.positionInRound) of \(folder.imageCount)"
-            } else {
-                header = folder.name
+            // The header: name, then the position in grey. Clicking it is Show in Finder (§8).
+            let detail = folder.state == .ok ? "\(folder.positionInRound) of \(folder.imageCount)" : nil
+            let headerItem = NSMenuItem()
+            headerItem.view = HeaderRowView(name: folder.name, detail: detail) { [weak self] in
+                guard let self = self, self.currentFolder?.state != .missing else { return }
+                self.showInFinder()
             }
-            let headerItem = NSMenuItem(title: header, action: nil, keyEquivalent: "")
-            headerItem.isEnabled = false
             menu.addItem(headerItem)
             menu.addItem(.separator())
 
+            // Arrange and timing.
+            if folders.count >= 2 {
+                let row = MoveRowView(target: self, up: #selector(moveUp), down: #selector(moveDown))
+                row.update(index: currentIndex, count: folders.count)
+                let rowItem = NSMenuItem()
+                rowItem.view = row
+                menu.addItem(rowItem)
+                moveRow = row
+                menu.addItem(.separator())
+            }
             if folder.state == .missing {
                 menu.addItem(item("Locate “\(folder.name)”…", #selector(locateFolder)))
             } else {
-                if folder.state == .ok, folder.imageCount >= 2 {
-                    menu.addItem(item("Next Image", #selector(nextImage)))
-                }
-                menu.addItem(item("Show in Finder", #selector(showInFinder)))
                 menu.addItem(intervalItem(for: folder))
             }
-            menu.addItem(.separator())
         }
 
         let add = item("Add Folder…", #selector(addFolder))
@@ -432,7 +486,9 @@ final class WidgetController: NSObject, NSMenuDelegate {
             add.toolTip = "A widget holds up to \(Self.maxFolders) folders. Remove one to add another."
         }
         menu.addItem(add)
+        // Remove sits on its own, away from everyday items.
         if let folder = currentFolder {
+            menu.addItem(.separator())
             menu.addItem(item("Remove “\(folder.name)”", #selector(removeFolder)))
         }
         menu.addItem(.separator())
@@ -463,20 +519,22 @@ final class WidgetController: NSObject, NSMenuDelegate {
 
     func menuWillOpen(_ menu: NSMenu) {
         menuOpen = true
+        // The dots stay up while the menu is open, so Move ↑ / Move ↓ have context.
+        if folders.count >= 2 {
+            dots.setCount(folders.count)
+            dots.setProgress(CGFloat(currentIndex))
+            dots.show()
+        }
     }
 
     func menuDidClose(_ menu: NSMenu) {
         menuOpen = false
+        dots.hideSoon()
         // If a change came due while the menu was open, it happens now.
         DispatchQueue.main.async { [weak self] in self?.scheduleTimer() }
     }
 
     // MARK: - Menu actions
-
-    @objc private func nextImage() {
-        menuOpen = false
-        advanceCurrent()
-    }
 
     @objc private func showInFinder() {
         guard let folder = currentFolder else { return }
@@ -520,6 +578,25 @@ final class WidgetController: NSObject, NSMenuDelegate {
         syncConfig()
         displayCurrent()
         scheduleTimer()
+    }
+
+    @objc private func moveUp() { moveCurrent(by: -1) }
+    @objc private func moveDown() { moveCurrent(by: 1) }
+
+    /// Rearranges the stack (§6.1). The dots flash briefly to show the new position.
+    private func moveCurrent(by offset: Int) {
+        let target = currentIndex + offset
+        guard folders.indices.contains(currentIndex), folders.indices.contains(target) else { return }
+        folders.swapAt(currentIndex, target)
+        currentIndex = target
+        syncConfig()
+        view.stack.centerFolder = currentIndex
+        dots.setCount(folders.count)
+        dots.setProgress(CGFloat(currentIndex))
+        dots.show()
+        if !menuOpen { dots.hideSoon() }
+        moveRow?.update(index: currentIndex, count: folders.count)
+        trimCacheAndPreload()
     }
 
     @objc private func removeFolder() {
@@ -575,5 +652,132 @@ final class WidgetController: NSObject, NSMenuDelegate {
             panel.orderFrontRegardless()
         }
         return response == .OK ? open.url : nil
+    }
+}
+
+// MARK: - Stack data
+
+extension WidgetController: StackViewDataSource {
+    func stackFolderCount() -> Int { folders.count }
+
+    func stackImage(folder index: Int) -> CGImage? {
+        guard folders.indices.contains(index) else { return nil }
+        let folder = folders[index]
+        return cachedOrRequest(folder, folder.currentName)
+    }
+
+    func stackNeighborImage(_ direction: Int) -> CGImage? {
+        guard let folder = currentFolder else { return nil }
+        return cachedOrRequest(folder, direction > 0 ? folder.peekNext : folder.peekPrevious)
+    }
+
+    func stackFolderHasImage(_ index: Int) -> Bool {
+        folders.indices.contains(index) && folders[index].state == .ok
+    }
+
+    func stackCanStep(_ direction: Int) -> Bool {
+        guard let folder = currentFolder, folder.state == .ok else { return false }
+        return direction > 0 ? folder.imageCount >= 2 : folder.peekPrevious != nil
+    }
+}
+
+// MARK: - Stack events
+
+extension WidgetController: StackViewDelegate {
+    func stackInteraction(_ active: Bool) {
+        view.setMoving(active)
+        if !active {
+            displayCurrent()
+            trimCacheAndPreload()
+            scheduleTimer()
+        }
+    }
+
+    func stackFolderProgress(_ position: CGFloat) {
+        dots.setCount(folders.count)
+        dots.setProgress(position)
+        dots.show()
+    }
+
+    func stackSettled(onFolder index: Int) {
+        trace("stackSettled \(index) (was \(currentIndex))")
+        currentIndex = index
+        syncConfig()
+        dots.setProgress(CGFloat(index))
+        dots.hideSoon()
+    }
+
+    /// A swipe committed: move the folder's deck and restart its clock (§6.4).
+    func stackImageChanged(_ direction: Int) {
+        guard let folder = currentFolder else { return }
+        if direction > 0 { folder.advance() } else { folder.retreat() }
+        folder.config.lastChanged = Date()
+        persist(folder)
+    }
+}
+
+// MARK: - Scrolling (§7.1)
+
+extension WidgetController: ScrollInputDelegate {
+    private var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+
+    func scrollBegan(_ axis: ScrollAxis) -> Bool {
+        // A scroll may catch the stack mid-animation (like the iPhone); the stack decides.
+        guard !menuOpen else { return false }
+        if axis == .vertical {
+            guard folders.count >= 2 else { return false }
+            // Only at rest: mid-landing, "hidden" would be judged by the wrong folder.
+            if !view.stack.isBusy { catchUpHiddenFolders() }
+            // Reduce Motion: no following; the release becomes one crossfaded step.
+            if reduceMotion { reducedTravel = 0; return true }
+            return view.stack.beginVertical()
+        } else {
+            guard let folder = currentFolder, folder.state == .ok, folder.imageCount >= 2 else { return false }
+            if reduceMotion { reducedTravel = 0; return true }
+            return view.stack.beginHorizontal()
+        }
+    }
+
+    func scrollChanged(_ axis: ScrollAxis, by delta: CGFloat) {
+        if reduceMotion { reducedTravel += delta; return }
+        if axis == .vertical { view.stack.trackVertical(delta) } else { view.stack.trackHorizontal(delta) }
+    }
+
+    func scrollEnded(_ axis: ScrollAxis, velocity: CGFloat, average: CGFloat) {
+        if reduceMotion {
+            if abs(reducedTravel) > 40 { scrollStep(axis, direction: reducedTravel > 0 ? 1 : -1) }
+            return
+        }
+        if axis == .vertical {
+            view.stack.endVertical(velocity: velocity, average: average)
+        } else {
+            view.stack.endHorizontal(velocity: velocity, average: average)
+        }
+    }
+
+    func scrollStep(_ axis: ScrollAxis, direction: Int) {
+        guard !menuOpen else { return }
+        if axis == .vertical {
+            guard folders.count >= 2 else { return }
+            if !view.stack.isBusy { catchUpHiddenFolders() }
+            view.stack.stepFolder(direction)
+        } else if reduceMotion {
+            if direction > 0 { advanceCurrent() }
+        } else {
+            view.stack.stepImageByWheel(direction)
+        }
+    }
+
+    /// Folders out of view follow the same clock: any that are overdue move on one image before
+    /// they scroll into view, so nothing changes in front of you (§6.4).
+    private func catchUpHiddenFolders() {
+        let now = Date()
+        for (i, folder) in folders.enumerated() where i != currentIndex {
+            guard let seconds = folder.config.interval.seconds, folder.state == .ok, folder.imageCount > 1,
+                  let last = folder.config.lastChanged, now.timeIntervalSince(last) >= seconds else { continue }
+            folder.advance()
+            folder.config.lastChanged = now
+            persist(folder)
+        }
     }
 }

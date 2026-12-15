@@ -44,7 +44,12 @@ Settings live in `~/Library/Application Support/Deck6/` (`config.json`, `order/<
 - `Config.swift`: `config.json` model + `ConfigStore` (debounced atomic saves, shuffle-bag files)
 - `Folder.swift`: one folder: bookmark resolve, scan, shuffle bag, history
 - `ImageLoader.swift`: ImageIO decode at display size on a background queue
-- `WidgetPanel.swift`, `WidgetView.swift`, `CardStackView.swift`: window, glass, placeholder, image change animation
+- `WidgetPanel.swift`: the desktop-level window
+- `WidgetView.swift`: `RootView` (widget + dot gutter) and `WidgetView` (glass, message, input)
+- `StackView.swift`: the three image cards; folder stack and image change animations, trackpad following
+- `ScrollInput.swift`: trackpad and mouse-wheel interpretation (axis lock, flicks, wheel stepping)
+- `PageDotsView.swift`: the page dots
+- `MoveRowView.swift`: custom menu rows: the header (click = Show in Finder) and Move [↑] [↓] (keeps the menu open)
 - `WidgetController.swift`: rotation timing, menu, wiring
 
 ## Working style
