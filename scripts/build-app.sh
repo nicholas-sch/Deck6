@@ -44,10 +44,26 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 lipo -create -output "$APP/Contents/MacOS/Deck6" "${BINS[@]}"
 
+# App icon: Resources/AppIcon.icns is rebuilt from Resources/AppIcon-1024.png (sips + iconutil)
+# whenever the PNG is newer. The PNG already has the macOS shape and shadow: no masking here.
+ICON_PNG="$ROOT/Resources/AppIcon-1024.png"
+ICNS="$ROOT/Resources/AppIcon.icns"
+if [ -f "$ICON_PNG" ] && { [ ! -f "$ICNS" ] || [ "$ICON_PNG" -nt "$ICNS" ]; }; then
+  echo "Making AppIcon.icns…"
+  ICONSET="$OUT/AppIcon.iconset"
+  rm -rf "$ICONSET"
+  mkdir -p "$ICONSET"
+  for size in 16 32 128 256 512; do
+    sips -z $size $size "$ICON_PNG" --out "$ICONSET/icon_${size}x${size}.png" >/dev/null
+    sips -z $((size * 2)) $((size * 2)) "$ICON_PNG" --out "$ICONSET/icon_${size}x${size}@2x.png" >/dev/null
+  done
+  iconutil -c icns "$ICONSET" -o "$ICNS"
+  rm -rf "$ICONSET"
+fi
+
 cp "$ROOT/Resources/Info.plist" "$APP/Contents/Info.plist"
-if [ -f "$ROOT/Resources/AppIcon.icns" ]; then
-  cp "$ROOT/Resources/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
-  /usr/libexec/PlistBuddy -c "Add :CFBundleIconFile string AppIcon" "$APP/Contents/Info.plist" 2>/dev/null || true
+if [ -f "$ICNS" ]; then
+  cp "$ICNS" "$APP/Contents/Resources/AppIcon.icns"
 fi
 
 codesign --force --sign - "$APP" >/dev/null
