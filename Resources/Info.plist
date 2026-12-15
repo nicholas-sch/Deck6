@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleExecutable</key>
+	<string>Deck6</string>
+	<key>CFBundleIdentifier</key>
+	<string>io.github.nicholas-sch.deck6</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>Deck6</string>
+	<key>CFBundleDisplayName</key>
+	<string>Deck6</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>0.1.0</string>
+	<key>CFBundleVersion</key>
+	<string>1</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>13.0</string>
+	<key>LSUIElement</key>
+	<true/>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.utilities</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSHumanReadableCopyright</key>
+	<string>Copyright © 2026 nicholas-sch. MIT License.</string>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>Deck6 shows the images in folders you add from your Desktop. It never changes your files.</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>Deck6 shows the images in folders you add from Documents. It never changes your files.</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>Deck6 shows the images in folders you add from Downloads. It never changes your files.</string>
+	<key>NSRemovableVolumesUsageDescription</key>
+	<string>Deck6 shows the images in folders you add from external drives. It never changes your files.</string>
+	<key>NSNetworkVolumesUsageDescription</key>
+	<string>Deck6 shows the images in folders you add from network drives. It never changes your files.</string>
+</dict>
+</plist>
