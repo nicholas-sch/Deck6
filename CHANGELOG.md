@@ -1,6 +1,12 @@
 # Changelog
 
-> **Status:** v1.0.4 released. **Later:** a second widget, shapes, a release workflow. See `docs/SPEC.md` §15. Dev aid: run `DECK6_TRACE=1 build/Deck6.app/Contents/MacOS/Deck6` to log scroll events and stack decisions to stderr.
+> **Status:** v1.0.5 released. **Later:** a second widget, shapes, a release workflow. See `docs/SPEC.md` §15. Dev aid: run `DECK6_TRACE=1 build/Deck6.app/Contents/MacOS/Deck6` to log scroll events and stack decisions to stderr.
+
+## [1.0.5] – 2026-12-16
+
+- Switch direction mid-landing: a sideways swipe while a folder is still landing (or an up/down swipe during an image change) catches it smoothly instead of being ignored. The landing card glides into the new swipe; the others carry on and fade out.
+- A moving stack is grabbed early only when the swipe is clearly in its direction, so a sideways swipe no longer gets stuck going up and down.
+- Right-clicking while a folder is still landing opens the menu for that folder.
 
 ## [1.0.4] – 2026-12-16
 

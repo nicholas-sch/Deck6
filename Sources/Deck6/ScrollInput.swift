@@ -89,11 +89,17 @@ final class ScrollInterpreter {
         guard let axis = axis else {
             pending.x += dx
             pending.y += dy
-            // A moving stack is grabbed almost at once (rapid flicks follow each other), but still
-            // by the direction you move, so switching between up/down and sideways works.
-            let threshold = delegate?.scrollCatchAxis() != nil ? Self.catchThreshold : Self.startThreshold
-            guard max(abs(pending.x), abs(pending.y)) >= threshold else { return }
-            let locked: ScrollAxis = abs(pending.x) > abs(pending.y) ? .horizontal : .vertical
+            // A moving stack is grabbed almost at once in its own direction (rapid flicks follow
+            // each other); switching direction mid-landing takes the usual start distance, so a
+            // sloppy flick's sideways drift doesn't switch.
+            // The early grab also needs the movement to be clearly in that direction (2 : 1), so
+            // the first wobble of a sideways swipe can't lock it into up and down.
+            let ax = abs(pending.x), ay = abs(pending.y)
+            let dominant: ScrollAxis = ax > ay ? .horizontal : .vertical
+            let clear = dominant == .horizontal ? ax >= 2 * ay : ay >= 2 * ax
+            let early = clear && delegate?.scrollCatchAxis() == dominant
+            guard max(ax, ay) >= (early ? Self.catchThreshold : Self.startThreshold) else { return }
+            let locked = dominant
             self.axis = locked
             if delegate?.scrollBegan(locked) == true {
                 let d = locked == .vertical ? pending.y : pending.x

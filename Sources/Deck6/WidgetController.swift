@@ -651,6 +651,11 @@ final class WidgetController: NSObject, NSMenuDelegate {
     private func buildMenu() -> NSMenu {
         // Right-clicking ends Adjust mode; the menu then opens as usual.
         endAdjust()
+        // Right-clicked while a folder change is still landing: the menu is for the folder it's
+        // landing on (the landing plays on underneath and settles there anyway).
+        if let landing = view.stack.verticalDestination, landing != currentIndex {
+            stackSettled(onFolder: landing)
+        }
         let menu = NSMenu()
         menu.autoenablesItems = false
         menu.delegate = self
@@ -1439,7 +1444,10 @@ extension WidgetController: ScrollInputDelegate {
             if reduceMotion { reducedTravel = 0; return true }
             return view.stack.beginVertical()
         } else {
-            guard let folder = currentFolder, folder.state == .ok, folder.imageCount >= 2 else { return false }
+            // Mid folder change, a sideways swipe changes the folder being landed on.
+            let index = reduceMotion ? currentIndex : (view.stack.verticalLandingFolder ?? currentIndex)
+            guard folders.indices.contains(index), folders[index].state == .ok,
+                  folders[index].imageCount >= 2 else { return false }
             if reduceMotion { reducedTravel = 0; return true }
             return view.stack.beginHorizontal()
         }

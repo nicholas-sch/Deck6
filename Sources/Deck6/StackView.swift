@@ -80,6 +80,89 @@ private final class Card {
         image.removeAllAnimations()
     }
 
+    /// Where the card is placed (the end of any animation running on it).
+    struct Frame { var position: CGPoint; var size: CGSize; var radius: CGFloat }
+    var frame: Frame { Frame(position: image.position, size: image.bounds.size, radius: image.cornerRadius) }
+
+    /// Glides from `from` into wherever it's placed now. Additive, so placing it again while it
+    /// glides (the fingers moving) carries on smoothly underneath instead of cutting the glide.
+    func glide(from: Frame, duration: CFTimeInterval, timing: CAMediaTimingFunction) {
+        let to = frame
+        func add(_ layer: CALayer, _ key: String, _ offset: Any, _ zero: Any) {
+            let a = CABasicAnimation(keyPath: key)
+            a.isAdditive = true
+            a.fromValue = offset
+            a.toValue = zero
+            a.duration = duration
+            a.timingFunction = timing
+            layer.add(a, forKey: "glide." + key)
+        }
+        let dp = CGPoint(x: from.position.x - to.position.x, y: from.position.y - to.position.y)
+        let ds = CGSize(width: from.size.width - to.size.width, height: from.size.height - to.size.height)
+        for l in [shadow, image] {
+            add(l, "position", NSValue(point: dp), NSValue(point: .zero))
+            add(l, "bounds.size", NSValue(size: ds), NSValue(size: .zero))
+        }
+        add(image, "cornerRadius", from.radius - to.radius, CGFloat(0))
+    }
+
+    func fadeIn(_ duration: CFTimeInterval) {
+        for l in [shadow, image] {
+            let a = CABasicAnimation(keyPath: "opacity")
+            a.fromValue = 0
+            a.toValue = l.opacity
+            a.duration = duration
+            l.add(a, forKey: "fadeIn")
+        }
+    }
+
+    /// A copy of the card (as it is now) carries on to `end` while fading out, then goes away.
+    /// For the cards left behind when a swipe switches direction mid-landing.
+    func fadeAway(to end: Frame, in parent: CALayer, duration: CFTimeInterval, above: Bool) {
+        let s = CALayer()
+        let i = CALayer()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for (copy, original) in [(s, shadow), (i, image)] {
+            copy.bounds = original.bounds
+            copy.position = original.position
+            // The live cards sit at 1–2.5.
+            copy.zPosition = (above ? 10 : -10) + (original === image ? 0.5 : 0)
+            copy.opacity = original.opacity
+            copy.contentsScale = original.contentsScale
+        }
+        s.shadowColor = shadow.shadowColor
+        s.shadowOpacity = shadow.shadowOpacity
+        s.shadowRadius = shadow.shadowRadius
+        s.shadowOffset = shadow.shadowOffset
+        s.shadowPath = shadow.shadowPath
+        i.contents = image.contents
+        i.contentsGravity = image.contentsGravity
+        i.backgroundColor = image.backgroundColor
+        i.masksToBounds = true
+        i.cornerCurve = .continuous
+        i.cornerRadius = image.cornerRadius
+        parent.addSublayer(s)
+        parent.addSublayer(i)
+        CATransaction.commit()
+        CATransaction.flush()
+        CATransaction.begin()
+        CATransaction.setAnimationDuration(duration)
+        CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .easeOut))
+        CATransaction.setCompletionBlock {
+            s.removeFromSuperlayer()
+            i.removeFromSuperlayer()
+        }
+        let b = CGRect(origin: .zero, size: end.size)
+        for l in [s, i] {
+            l.position = end.position
+            l.bounds = b
+            l.opacity = 0
+        }
+        i.cornerRadius = end.radius
+        CATransaction.commit()
+    }
+
     /// Stops wherever it is on screen right now (set inside a no-animation transaction).
     func freeze() {
         for l in [shadow, image] {
@@ -179,6 +262,15 @@ final class StackView: NSView {
         return nil
     }
     var isTracking: Bool { mode == .trackingVertical || mode == .trackingHorizontal }
+    /// The folder a folder change is landing on, while one plays; nil otherwise. A sideways
+    /// swipe then catches the landing and changes that folder's images.
+    var verticalLandingFolder: Int? { mode == .animatingVertical ? folder(verticalLandingStep) : nil }
+    /// Where a folder change will come to rest, steps queued after this one included.
+    var verticalDestination: Int? { mode == .animatingVertical ? folder(sliding ? heading : 0) : nil }
+    /// Where a landing is heading, in cards from the center: ±1 while sliding, 0 while settling
+    /// or growing back. (Steps queued after it are dropped when a swipe switches direction.)
+    private var verticalLandingStep: Int { sliding ? (heading > 0 ? 1 : -1) : 0 }
+    private var horizontalLandingStep: Int { heading > 0 ? 1 : (heading < 0 ? -1 : 0) }
     var hasImage: Bool { cards[1].contents != nil }
 
     override init(frame: NSRect) {
@@ -466,7 +558,7 @@ final class StackView: NSView {
             catchVertical()
             return true
         }
-        // An image change is playing: wait for it (snapping it to rest would look like a cut).
+        if mode == .animatingHorizontal { return catchImageChangeVertically() }
         guard mode == .rest else { return false }
         mode = .trackingVertical
         v = 0
@@ -673,6 +765,77 @@ final class StackView: NSView {
         })
     }
 
+    // MARK: - Switching direction mid-landing
+
+    /// A swipe in the other direction caught a landing: the card it was landing on stays exactly
+    /// where it is on screen and becomes the current card (it then glides into the new swipe);
+    /// the others carry on where they were going while fading out. No cut, no waiting.
+    private func switchDirection(keeping slot: Int) {
+        animationID += 1
+        let ends = cards.map { $0.frame }   // where each card was heading
+        noAnim { for c in cards { c.freeze() } }
+        if let root = layer {
+            let keptZ = cards[slot].z
+            for (i, c) in cards.enumerated() where i != slot && !c.isHidden {
+                // A card that was over the kept one stays over it as it leaves; one that was
+                // under it (or level) stays underneath, so it never flashes on top.
+                c.fadeAway(to: ends[i], in: root, duration: 0.2, above: c.z > keptZ)
+            }
+        }
+        if slot == 2 { cards = [cards[1], cards[2], cards[0]] }
+        if slot == 0 { cards = [cards[2], cards[0], cards[1]] }
+        noAnim {
+            cards[0].isHidden = true
+            cards[2].isHidden = true
+        }
+        queuedSteps = 0
+        sliding = false
+        wheelPhase = .none
+        wheelQueued = 0
+        heading = 0
+        origin = 0
+        u = 0
+        v = 0
+    }
+
+    /// A sideways swipe during a folder change: lands on that folder at once and changes its images.
+    private func catchFolderChangeSideways() -> Bool {
+        let d = verticalLandingStep
+        guard cards[1 + d].contents != nil else { return false }
+        trace("catchFolderChangeSideways d=\(d) center=\(centerFolder)")
+        switchDirection(keeping: 1 + d)
+        centerFolder = folder(d)
+        delegate?.stackFolderProgress(CGFloat(centerFolder))
+        delegate?.stackSettled(onFolder: centerFolder)
+        mode = .trackingHorizontal
+        let from = cards[1].frame
+        noAnim {
+            loadHorizontalContents()
+            horizontalLayout(0)
+        }
+        cards[1].glide(from: from, duration: 0.24, timing: Self.settle)
+        cards[2].fadeIn(0.24)
+        return true
+    }
+
+    /// An up or down swipe during an image change: the image it was landing on stays and the
+    /// folders roll from there.
+    private func catchImageChangeVertically() -> Bool {
+        guard interruptible, pendingRoll == 0 else { return false }
+        let d = horizontalLandingStep
+        guard cards[1 + d].contents != nil else { return false }
+        trace("catchImageChangeVertically d=\(d)")
+        switchDirection(keeping: 1 + d)
+        if d != 0 { delegate?.stackImageChanged(d) }
+        mode = .trackingVertical
+        let from = cards[1].frame
+        prepareVertical()
+        noAnim { verticalLayout(0) }
+        cards[1].glide(from: from, duration: 0.24, timing: Self.settle)
+        delegate?.stackFolderProgress(CGFloat(centerFolder))
+        return true
+    }
+
     // MARK: - Images (horizontal, §7.3)
 
     func beginHorizontal() -> Bool {
@@ -681,7 +844,7 @@ final class StackView: NSView {
             catchHorizontal()
             return true
         }
-        // A folder change is playing: wait for it.
+        if mode == .animatingVertical { return catchFolderChangeSideways() }
         guard mode == .rest, hasImage, dataSource?.stackCanStep(1) == true else { return false }
         mode = .trackingHorizontal
         u = 0
