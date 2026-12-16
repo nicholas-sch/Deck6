@@ -5,7 +5,8 @@
 <h1 align="center">Deck6</h1>
 
 <p align="center">
-  A picture widget for your Mac.<br>
+  A deck of pictures for your Mac.<br>
+  Up to six folders, changing on their own.<br>
   Light, native, offline.
 </p>
 

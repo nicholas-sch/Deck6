@@ -1,6 +1,10 @@
 # Changelog
 
-> **Status:** v1.0.2 released. **Later:** a second widget, shapes, a release workflow. See `docs/SPEC.md` §15. Dev aid: run `DECK6_TRACE=1 build/Deck6.app/Contents/MacOS/Deck6` to log scroll events and stack decisions to stderr.
+> **Status:** v1.0.3 released. **Later:** a second widget, shapes, a release workflow. See `docs/SPEC.md` §15. Dev aid: run `DECK6_TRACE=1 build/Deck6.app/Contents/MacOS/Deck6` to log scroll events and stack decisions to stderr.
+
+## [1.0.3] – 2026-12-16
+
+- No Adjust item in the menu: press and hold the widget to move or resize it.
 
 ## [1.0.2] – 2026-12-16
 
@@ -21,7 +25,7 @@ First release.
 - Rounder corners: 46 pt, 38 pt at the smallest size.
 - About Deck6 in the menu, with a link to this page.
 - README with a demo GIF; the DMG opens with Deck6 beside an Applications shortcut.
-- A hidden Demo (hold ⌥ on Adjust) that plays a short tour for screen recordings.
+- A hidden Demo (hold ⌥ on About) that plays a short tour for screen recordings.
 - Open at Login, on from the first launch (macOS shows its own one-time notice); a menu item turns it off.
 - Transparent images sit right on the desktop: the glass and the widget's shadow fade out as soon as one lands, and fade back while swiping. No square card shadow under them.
 - Folders above and below start smaller (55%), and so does the image waiting underneath (60%).
@@ -29,7 +33,7 @@ First release.
 - Shapes moved to after v1.0; the delayed resize cursor is dropped (the corner handle does its job).
 
 ### M3: Widget behavior
-- Adjust mode: right-click → Adjust or press and hold; the widget shrinks and wiggles, with a corner handle tinted from the image. Ends on an outside click, a right-click, 7 s without input, a desktop switch, sleep, lock or a display change. Reduce Motion: shrink, no wiggle.
+- Adjust mode: press and hold; the widget shrinks and wiggles, with a corner handle tinted from the image. Ends on an outside click, a right-click, 7 s without input, a desktop switch, sleep, lock or a display change. Reduce Motion: shrink, no wiggle.
 - Move in Adjust mode, across displays; corner resizing with five fixed sizes (170–440 pt) that stick magnetically; size limits per display; 24 pt safe margin; magnetic margins on release.
 - Fixed 36 pt corners at every size; Deck6 draws its own soft shadow.
 - Remembers the home display and stands in on the main display while it's missing.

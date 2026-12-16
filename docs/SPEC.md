@@ -120,7 +120,7 @@ It has no Dock icon and no menu bar icon, never steals focus, and uses almost no
 
 ### 5.6 Adjust mode, moving
 Moving and resizing happen only in **Adjust mode**, so a stray click or drag can never move the widget.
-- `P0` Right-click → **Adjust**, or press and hold the widget (~0.5 s, without moving). The widget shrinks slightly (~97%) and wiggles like iOS icons (a small looping rotation, done by the graphics chip), and one corner handle appears: a bent pill hugging the corner that faces the middle of the screen. With Reduce Motion on, it shrinks but doesn't wiggle.
+- `P0` Press and hold the widget (~0.5 s, without moving). The widget shrinks slightly (~97%) and wiggles like iOS icons (a small looping rotation, done by the graphics chip), and one corner handle appears: a bent pill hugging the corner that faces the middle of the screen. With Reduce Motion on, it shrinks but doesn't wiggle.
 - `P0` In Adjust mode, drag anywhere on the widget except the corners to move it. It follows the pointer live and can be dragged to another display.
 - `P0` Leave Adjust mode by clicking anywhere outside the widget, right-clicking (the menu then opens as usual), or after 7 s without input. There's no Done item. (Noticing the outside click uses a global mouse monitor, which needs no permission.) Switching desktops, sleep, lock and display changes also end it.
 - `P0` Scrolling and rotation are paused in Adjust mode.
@@ -277,8 +277,7 @@ Add Folder…
 ──────────────────────────
 Remove “Inspo”                      ← hold ⌥: Remove All Folders
 ──────────────────────────
-Adjust
-About
+About                               ← hold ⌥: Demo
 Quit Deck6
 ```
 
@@ -288,7 +287,7 @@ Quit Deck6
 | Change Image ▸ | How often this folder changes image | `P0` |
 | Add Folder… | Standard macOS folder picker; adds the folder after the current one | `P0` |
 | Move [↑] [↓] | One row with two arrow buttons that move the current folder up or down the stack. The menu **stays open**, so you can move several places and watch the dots. The arrow that doesn't apply is greyed out (no tooltip). Shown only with 2+ folders | `P0` |
-| Adjust | Enters Adjust mode (§5.6) | `P0` (M3) |
+| (no Adjust item) | Adjust mode is press and hold only (§5.6). Hidden: holding ⌥ turns About into Demo | — |
 | Remove "…" | Removes the folder from the widget (files untouched). No confirmation. | `P0` |
 | Remove All Folders | Hidden: holding ⌥ (Option) turns Remove "…" into it. Removes every folder (files untouched): back to the first-launch state. No confirmation. Only with 2+ folders | `P0` |
 | Shape ▸ | Square, Portrait, Landscape, Tall, Wide | Later |

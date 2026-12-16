@@ -703,13 +703,13 @@ final class WidgetController: NSObject, NSMenuDelegate {
             }
         }
         menu.addItem(.separator())
-        menu.addItem(item("Adjust", #selector(beginAdjust)))
-        // Hidden: holding Option turns Adjust into Demo, a short tour for screen recordings.
+        // Adjust mode is press and hold only (§5.6); no menu item.
+        menu.addItem(item("About", #selector(showAbout)))
+        // Hidden: holding Option turns About into Demo, a short tour for screen recordings.
         let demo = item("Demo", #selector(startDemo))
         demo.keyEquivalentModifierMask = .option
         demo.isAlternate = true
         menu.addItem(demo)
-        menu.addItem(item("About", #selector(showAbout)))
         menu.addItem(item("Quit Deck6", #selector(quit)))
         return menu
     }
