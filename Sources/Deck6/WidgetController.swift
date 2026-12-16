@@ -576,13 +576,27 @@ final class WidgetController: NSObject, NSMenuDelegate {
             }
         }
         for folder in changed {
-            if view.stack.isBusy || settling {
+            if holdingChanges {
                 pendingRefresh.insert(ObjectIdentifier(folder))
             } else {
                 refresh(folder)
             }
         }
         syncConfig()   // re-watches if a folder's location changed
+    }
+
+    /// True during a scroll, an image change, or moving or resizing the widget: folder changes
+    /// wait until it's done (§6.5).
+    private var holdingChanges: Bool {
+        view.stack.isBusy || settling || dragGrab != nil || resizeAnchor != nil
+    }
+
+    /// Refreshes the folders that changed while the widget was busy.
+    private func refreshPending() {
+        guard !pendingRefresh.isEmpty, !holdingChanges else { return }
+        let waiting = folders.filter { pendingRefresh.contains(ObjectIdentifier($0)) }
+        pendingRefresh.removeAll()
+        DispatchQueue.main.async { [weak self] in waiting.forEach { self?.refresh($0) } }
     }
 
     /// Re-reads one folder. If it's on screen and its current image went away, the next one
@@ -883,6 +897,7 @@ final class WidgetController: NSObject, NSMenuDelegate {
                 self.root.resumeAdjust()
                 self.showHandle()
             }
+            self.refreshPending()
         }
         let target = ShadowView.windowFrame(around: frame)
         if target == panel.frame || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
@@ -936,6 +951,9 @@ final class WidgetController: NSObject, NSMenuDelegate {
         let urls = chooseFolders(message: "Choose folders of images. Deck6 shows the images inside them.",
                                  prompt: "Add", multiple: true)
         guard !urls.isEmpty else { return }
+        let hadFolders = !folders.isEmpty
+        // In picking order, right after the visible folder.
+        var index = hadFolders ? currentIndex + 1 : 0
         for url in urls.prefix(Self.maxFolders - folders.count) {
             let id = "f" + UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(8).lowercased()
             let config = FolderConfig(id: id, path: url.path,
@@ -944,14 +962,39 @@ final class WidgetController: NSObject, NSMenuDelegate {
             let folder = Folder(config: config, bag: nil)
             folder.resolve()
             folder.scan()
-            let index = folders.isEmpty ? 0 : currentIndex + 1
             folders.insert(folder, at: index)
-            currentIndex = index
             persist(folder)
+            index += 1
         }
-        syncConfig()
-        displayCurrent()
-        scheduleTimer()
+        let first = hadFolders ? currentIndex + 1 : 0
+        // The widget scrolls to the (first) new folder, like a wheel step (§6.1). It shows it at
+        // once when there's nothing on screen to scroll from.
+        if hadFolders, view.stack.hasImage, !view.stack.isHidden, !view.stack.isBusy {
+            syncConfig()
+            scrollToAddedFolder(first)
+        } else {
+            currentIndex = first
+            syncConfig()
+            displayCurrent()
+            scheduleTimer()
+        }
+    }
+
+    /// Decodes the new folder's image first, so the step doesn't bounce off an empty card.
+    private func scrollToAddedFolder(_ target: Int) {
+        let step = { [weak self] in
+            guard let self = self, self.folders.indices.contains(target),
+                  target == (self.currentIndex + 1) % self.folders.count, !self.view.stack.isBusy
+            else { return }
+            self.view.stack.centerFolder = self.currentIndex
+            self.view.stack.stepFolder(1)
+        }
+        let folder = folders[target]
+        if folder.state == .ok, let name = folder.currentName {
+            image(for: folder, name) { _ in step() }
+        } else {
+            step()
+        }
     }
 
     @objc private func moveUp() { moveCurrent(by: -1) }
@@ -1080,12 +1123,8 @@ extension WidgetController: StackViewDataSource {
 extension WidgetController: StackViewDelegate {
     func stackInteraction(_ active: Bool) {
         view.setMoving(active)
-        if !active, !pendingRefresh.isEmpty {
-            let waiting = folders.filter { pendingRefresh.contains(ObjectIdentifier($0)) }
-            pendingRefresh.removeAll()
-            DispatchQueue.main.async { [weak self] in waiting.forEach { self?.refresh($0) } }
-        }
         if !active {
+            refreshPending()
             displayCurrent()
             trimCacheAndPreload()
             scheduleTimer()

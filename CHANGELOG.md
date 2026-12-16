@@ -1,8 +1,36 @@
 # Changelog
 
-> **Status:** M1 and M2 done. **Next up:** M3 (Adjust mode with wiggle, move/resize, size limits, live folder updates). See `docs/SPEC.md` §15. Dev aid: run `DECK6_TRACE=1 build/Deck6.app/Contents/MacOS/Deck6` to log scroll events and stack decisions to stderr.
+> **Status:** M1 and M2 done; M3 built and checked (see *P0 and performance check* below). **Next up:** confirm the last on-screen checks, then M4. See `docs/SPEC.md` §15. Dev aid: run `DECK6_TRACE=1 build/Deck6.app/Contents/MacOS/Deck6` to log scroll events and stack decisions to stderr.
 
 ## [Unreleased]
+
+### M3: Widget behavior
+- Adjust mode: right-click → Adjust or press and hold; the widget shrinks and wiggles, with a corner handle tinted from the image. Ends on an outside click, a right-click, 7 s without input, a desktop switch, sleep, lock or a display change. Reduce Motion: shrink, no wiggle.
+- Move in Adjust mode, across displays; corner resizing with five fixed sizes (170–440 pt) that stick magnetically; size limits per display; 24 pt safe margin; magnetic margins on release.
+- Fixed 36 pt corners at every size; Deck6 draws its own soft shadow.
+- Remembers the home display and stands in on the main display while it's missing.
+- Live folder updates (one FSEvents stream): new and deleted images, the current image deleted, renamed or moved folders, Trash and back, drives coming and going. Changes wait for a scroll, move or resize to finish.
+- After wake, unlock or launch, the visible folder keeps its old image ~1.5 s, then changes with the animation.
+- Add several folders at once (⌘-click); the same folder can be added twice. The widget scrolls to the new folder.
+- First-launch guide: "Right-click to add Folder", plus tips when the widget is big enough.
+- App icon.
+
+#### P0 and performance check (2026-12-16)
+Tested with 6 folders of 4032 px JPEGs, one of them with 9,000 files, on the dev Mac (x86_64 build).
+
+| §11 metric | Target | Measured |
+|---|---|---|
+| CPU when idle | 0% | 0.0% over 60 s (CPU time flat) |
+| Memory | < 40 MB, 80 MB ceiling | 20–24 MB on screen, 48 MB peak during launch decoding |
+| Wake-ups when idle | one per image change | ~5 per minute, none from a Deck6 timer (next change was 30 min away) |
+| CPU during an image change | "Low" energy | 6.6% peak for the second it plays |
+| Launch to widget on screen | < 0.5 s, 1 s ceiling | 0.39–0.43 s empty or with 5 normal folders; ~0.58 s with the 9,000-file folder (read before the window shows); 1.3 s on the first launch after a build |
+| Download size | < 5 MB | 1.1 MB DMG, universal |
+| Live update | 1–2 s | picked up within 3 s; rereading the 9,000-file folder costs ~0.2 s CPU once |
+
+Checked: rename (bookmark follows), Trash and back, current image deleted (moves on), new images joining the round.
+Fixed after the check: folder changes now also wait for a move or resize (§6.5), and Add Folder… scrolls the stack to the new folder (§6.1).
+Still to confirm by eye: 60 fps while scrolling and resizing.
 
 ### M2: The stack
 - Up to 6 folders; scroll vertically to switch, with wrap-around.
