@@ -122,6 +122,8 @@ struct ShuffleBag: Codable {
 /// second and written atomically, so a crash can't corrupt the file (§10).
 final class ConfigStore {
     private(set) var config = AppConfig.makeDefault()
+    /// No settings file yet: Deck6's very first launch (or its folder was deleted).
+    private(set) var isFirstLaunch = false
 
     let directory: URL
     private var configURL: URL { directory.appendingPathComponent("config.json") }
@@ -138,7 +140,10 @@ final class ConfigStore {
 
     func load() {
         try? FileManager.default.createDirectory(at: orderDirectory, withIntermediateDirectories: true)
-        guard let data = try? Data(contentsOf: configURL) else { return }
+        guard let data = try? Data(contentsOf: configURL) else {
+            isFirstLaunch = !FileManager.default.fileExists(atPath: configURL.path)
+            return
+        }
         do {
             config = try Self.decoder.decode(AppConfig.self, from: data)
         } catch {

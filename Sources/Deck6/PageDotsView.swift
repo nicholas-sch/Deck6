@@ -8,7 +8,9 @@ final class PageDotsView: NSView {
     static let gutter: CGFloat = 14
     private static let dotSize: CGFloat = 6
     private static let pitch: CGFloat = 11
-    private static let dimOpacity: Float = 0.35
+    /// Increase Contrast: dimmed dots stay more visible and the shadow is stronger (§12).
+    private static var increaseContrast: Bool { NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast }
+    private static var dimOpacity: Float { increaseContrast ? 0.6 : 0.35 }
 
     private let container = CALayer()
     private var dots: [CALayer] = []
@@ -83,6 +85,14 @@ final class PageDotsView: NSView {
     func show() {
         fadeTimer?.invalidate()
         guard count >= 2 else { return }
+        if alphaValue == 0 {
+            // Picks up an Increase Contrast change while hidden.
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            container.shadowOpacity = Self.increaseContrast ? 0.7 : 0.4
+            for (i, d) in dots.enumerated() where i != active { d.opacity = Self.dimOpacity }
+            CATransaction.commit()
+        }
         NSAnimationContext.runAnimationGroup { ctx in
             ctx.duration = 0.15
             animator().alphaValue = 1

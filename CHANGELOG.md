@@ -1,8 +1,15 @@
 # Changelog
 
-> **Status:** M1 and M2 done; M3 built and checked (see *P0 and performance check* below). **Next up:** confirm the last on-screen checks, then M4. See `docs/SPEC.md` §15. Dev aid: run `DECK6_TRACE=1 build/Deck6.app/Contents/MacOS/Deck6` to log scroll events and stack decisions to stderr.
+> **Status:** M1–M3 done; M4 under way. **Next up:** release workflow, README, then v1.0. See `docs/SPEC.md` §15. Dev aid: run `DECK6_TRACE=1 build/Deck6.app/Contents/MacOS/Deck6` to log scroll events and stack decisions to stderr.
 
 ## [Unreleased]
+
+### M4: Polish (in progress)
+- Open at Login, on from the first launch (macOS shows its own one-time notice); a menu item turns it off.
+- Transparent images sit right on the desktop: the glass and the widget's shadow fade out as soon as one lands, and fade back while swiping. No square card shadow under them.
+- Folders above and below start smaller (55%), and so does the image waiting underneath (60%).
+- Accessibility: VoiceOver reads "Deck6, Inspo, image 12 of 48"; Increase Contrast strengthens the page dots; with Reduce Motion, stepping back works too.
+- Shapes moved to after v1.0; the delayed resize cursor is dropped (the corner handle does its job).
 
 ### M3: Widget behavior
 - Adjust mode: right-click → Adjust or press and hold; the widget shrinks and wiggles, with a corner handle tinted from the image. Ends on an outside click, a right-click, 7 s without input, a desktop switch, sleep, lock or a display change. Reduce Motion: shrink, no wiggle.

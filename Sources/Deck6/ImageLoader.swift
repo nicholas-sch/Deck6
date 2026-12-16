@@ -7,12 +7,34 @@ final class ImageLoader {
     private let queue = DispatchQueue(label: "io.github.nicholas-sch.deck6.decode", qos: .userInitiated)
 
     /// Decodes `url` so the image just covers `pixelSize` (aspect fill), then calls `completion`
-    /// on the main queue. A nil image means the file couldn't be opened.
-    func load(_ url: URL, pixelSize: CGSize, completion: @escaping (CGImage?) -> Void) {
+    /// on the main queue with the image and whether it has see-through pixels. A nil image means
+    /// the file couldn't be opened.
+    func load(_ url: URL, pixelSize: CGSize, completion: @escaping (CGImage?, Bool) -> Void) {
         queue.async {
             let image = Self.decode(url, pixelSize: pixelSize)
-            DispatchQueue.main.async { completion(image) }
+            let transparent = image.map(Self.hasTransparency) ?? false
+            DispatchQueue.main.async { completion(image, transparent) }
         }
+    }
+
+    /// True if any pixel is noticeably see-through. Images without an alpha channel (JPEG, HEIC)
+    /// return at once; others are checked on a small alpha-only copy (at most 256 × 256).
+    static func hasTransparency(_ image: CGImage) -> Bool {
+        switch image.alphaInfo {
+        case .none, .noneSkipFirst, .noneSkipLast: return false
+        default: break
+        }
+        let w = min(image.width, 256), h = min(image.height, 256)
+        var alpha = [UInt8](repeating: 0, count: w * h)
+        let drawn: Bool = alpha.withUnsafeMutableBytes { buffer in
+            guard let ctx = CGContext(data: buffer.baseAddress, width: w, height: h, bitsPerComponent: 8,
+                                      bytesPerRow: w, space: CGColorSpaceCreateDeviceGray(),
+                                      bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue) else { return false }
+            ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+            return true
+        }
+        guard drawn else { return false }   // can't tell: treat as opaque (normal look)
+        return alpha.contains { $0 < 250 }
     }
 
     static func decode(_ url: URL, pixelSize: CGSize) -> CGImage? {

@@ -1,4 +1,5 @@
 import AppKit
+import ServiceManagement
 
 /// Runs one widget: its window, folders, rotation timing and right-click menu.
 final class WidgetController: NSObject, NSMenuDelegate {
@@ -34,6 +35,8 @@ final class WidgetController: NSObject, NSMenuDelegate {
     /// next and previous image, plus the current image of the folders above and below (§6.3).
     private var decoded: [String: CGImage] = [:]
     private var decoding: Set<String> = []
+    /// Decoded images with see-through pixels: the widget's glass and shadow fade out behind them.
+    private var transparent: Set<String> = []
     private var displayToken = 0
 
     private var rotationTimer: Timer?
@@ -319,8 +322,9 @@ final class WidgetController: NSObject, NSMenuDelegate {
         }
         guard let url = folder.imageURL(name) else { completion(nil); return }
         decoding.insert(key)
-        loader.load(url, pixelSize: pixelSize) { [weak self] image in
+        loader.load(url, pixelSize: pixelSize) { [weak self] image, clear in
             self?.decoding.remove(key)
+            if clear { self?.transparent.insert(key) } else { self?.transparent.remove(key) }
             if let image = image { self?.decoded[key] = image }
             completion(image)
         }
@@ -367,11 +371,23 @@ final class WidgetController: NSObject, NSMenuDelegate {
         }
         let keep = Set(wanted.map { cacheKey($0.0, $0.1) })
         decoded = decoded.filter { keep.contains($0.key) }
+        transparent.formIntersection(keep)
         for (f, name) in wanted { _ = cachedOrRequest(f, name) }
+    }
+
+    /// VoiceOver reads the widget as "Deck6, Inspo, image 12 of 48" (§12).
+    private func updateAccessibility() {
+        var text = "Deck6"
+        if let folder = currentFolder {
+            text += ", \(folder.name)"
+            if folder.state == .ok { text += ", image \(folder.positionInRound) of \(folder.imageCount)" }
+        }
+        view.setAccessibilityLabel(text)
     }
 
     /// Shows the visible folder's current image (or its state message) without animation.
     private func displayCurrent() {
+        updateAccessibility()
         // Never interrupt a scroll or an image change; it calls back here when done.
         guard !view.stack.isBusy else { return }
         displayToken += 1
@@ -397,7 +413,7 @@ final class WidgetController: NSObject, NSMenuDelegate {
             image(for: folder, name) { [weak self] image in
                 guard let self = self, token == self.displayToken else { return }
                 if let image = image {
-                    self.view.showImage(image)
+                    self.view.showImage(image, transparent: self.transparent.contains(self.cacheKey(folder, name)))
                     self.trimCacheAndPreload()
                 } else {
                     _ = folder.markUnreadable(name)
@@ -419,7 +435,18 @@ final class WidgetController: NSObject, NSMenuDelegate {
         }
         folder.config.lastChanged = Date()
         persist(folder)
+        updateAccessibility()
         showAdvanced(folder, name, attempts: 0, direction: 1, duration: duration)
+        scheduleTimer()
+    }
+
+    /// Reduce Motion's Previous: one step back, crossfaded (the animated path is the stack's own).
+    private func retreatCurrent() {
+        guard let folder = currentFolder, !view.stack.isBusy, folder.state == .ok,
+              let name = folder.retreat() else { return }
+        folder.config.lastChanged = Date()
+        persist(folder)
+        showAdvanced(folder, name, attempts: 0, direction: -1)
         scheduleTimer()
     }
 
@@ -441,7 +468,7 @@ final class WidgetController: NSObject, NSMenuDelegate {
                 return
             }
             if self.view.stack.isHidden || !self.view.stack.hasImage || self.view.stack.isBusy {
-                self.view.showImage(image)
+                self.view.showImage(image, transparent: self.transparent.contains(self.cacheKey(folder, name)))
                 self.trimCacheAndPreload()
                 return
             }
@@ -677,6 +704,9 @@ final class WidgetController: NSObject, NSMenuDelegate {
         }
         menu.addItem(.separator())
         menu.addItem(item("Adjust", #selector(beginAdjust)))
+        let login = item("Open at Login", #selector(toggleOpenAtLogin))
+        login.state = SMAppService.mainApp.status == .enabled ? .on : .off
+        menu.addItem(login)
         menu.addItem(item("Quit Deck6", #selector(quit)))
         return menu
     }
@@ -1050,6 +1080,27 @@ final class WidgetController: NSObject, NSMenuDelegate {
         scheduleTimer()
     }
 
+    /// Starts Deck6 when you log in (`SMAppService`, no permission needed). macOS keeps the real
+    /// setting (you can also change it in System Settings › Login Items); the config mirrors it.
+    @objc private func toggleOpenAtLogin() {
+        let service = SMAppService.mainApp
+        do {
+            if service.status == .enabled {
+                try service.unregister()
+            } else {
+                try service.register()
+            }
+        } catch {
+            NSLog("Deck6: Open at Login failed: %@", error.localizedDescription)
+        }
+        // Turned off in System Settings before: macOS needs the switch flipped there.
+        if service.status == .requiresApproval {
+            SMAppService.openSystemSettingsLoginItems()
+        }
+        let on = service.status == .enabled
+        store.update { $0.openAtLogin = on }
+    }
+
     @objc private func quit() {
         NSApp.terminate(nil)
     }
@@ -1108,6 +1159,10 @@ extension WidgetController: StackViewDataSource {
         _ = cachedOrRequest(folder, folder.peekTwo(direction))
     }
 
+    func stackImageIsClear(_ image: CGImage) -> Bool {
+        decoded.contains { $0.value === image && transparent.contains($0.key) }
+    }
+
     func stackFolderHasImage(_ index: Int) -> Bool {
         folders.indices.contains(index) && folders[index].state == .ok
     }
@@ -1141,6 +1196,7 @@ extension WidgetController: StackViewDelegate {
         trace("stackSettled \(index) (was \(currentIndex))")
         currentIndex = index
         syncConfig()
+        updateAccessibility()
         dots.setProgress(CGFloat(index))
         dots.hideSoon()
     }
@@ -1151,6 +1207,7 @@ extension WidgetController: StackViewDelegate {
         if direction > 0 { folder.advance() } else { folder.retreat() }
         folder.config.lastChanged = Date()
         persist(folder)
+        updateAccessibility()
     }
 }
 
@@ -1205,7 +1262,7 @@ extension WidgetController: ScrollInputDelegate {
             if !view.stack.isBusy { catchUpHiddenFolders() }
             view.stack.stepFolder(direction)
         } else if reduceMotion {
-            if direction > 0 { advanceCurrent() }
+            if direction > 0 { advanceCurrent() } else { retreatCurrent() }
         } else {
             view.stack.stepImageByWheel(direction)
         }

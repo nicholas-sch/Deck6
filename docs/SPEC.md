@@ -162,7 +162,7 @@ It's the same pattern as macOS's own Wallpaper settings ("Add Folder…").
 - `P0` **Decoded at display size.** A 12-megapixel photo takes about 48 MB of memory when fully decoded, but only 1–3 MB at widget size, and it decodes several times faster. So every image is decoded at exactly the pixel size the screen needs (Retina-aware), never at full size.
 - `P0` **Only what's needed stays in memory:** the current image, the next one in this folder, and the current images of the folders above and below. That's about four images, plus one more for the second a transition lasts. Everything else is released right away and decoded again if it comes back, which takes a few hundredths of a second.
 - `P0` Correct rotation for phone photos and correct colors (wide-color iPhone photos keep their color profile).
-- `P1` Transparent PNGs sit on the glass background.
+- `P1` Transparent images sit right on the desktop: the glass and the widget's shadow fade out (~0.15 s) as soon as one lands, and come back while scrolling. Their cards cast no square shadow.
 
 ### 6.4 Rotation
 Each folder has its own rotation interval, set from the right-click menu while that folder is showing.
@@ -293,7 +293,7 @@ Quit Deck6
 | Remove "…" | Removes the folder from the widget (files untouched). No confirmation. | `P0` |
 | Remove All Folders | Hidden: holding ⌥ (Option) turns Remove "…" into it. Removes every folder (files untouched): back to the first-launch state. No confirmation. Only with 2+ folders | `P0` |
 | Shape ▸ | Square, Portrait, Landscape, Tall, Wide | Later |
-| Open at Login | Starts Deck6 when you log in | `P1` |
+| Open at Login | Starts Deck6 when you log in. On from the first launch (macOS shows a one-time "Login Item Added" notice; apps can't skip it) | `P1` |
 | About Deck6 | Standard macOS About window: icon, version, GitHub link | `P1` |
 | Quit Deck6 | Quits completely | `P0` |
 

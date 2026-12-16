@@ -12,6 +12,8 @@ protocol StackViewDataSource: AnyObject {
     func stackPrefetch(_ direction: Int)
     /// Whether a folder shows an image (false for empty or missing folders, which show a pane).
     func stackFolderHasImage(_ index: Int) -> Bool
+    /// Whether a decoded image has see-through pixels (its card then casts no square shadow).
+    func stackImageIsClear(_ image: CGImage) -> Bool
 }
 
 protocol StackViewDelegate: AnyObject {
@@ -216,7 +218,9 @@ final class StackView: NSView {
 
     private func place(_ card: Card, _ center: CGPoint, _ scale: CGFloat, shadow: Float = 0) {
         let size = CGSize(width: bounds.width * scale, height: bounds.height * scale)
-        card.place(center: center, size: size, radius: cornerRadius * scale, shadowOpacity: shadow)
+        // The shadow is a rounded square: under a transparent image it would show through.
+        let clear = shadow > 0 && card.contents.map { dataSource?.stackImageIsClear($0) ?? false } == true
+        card.place(center: center, size: size, radius: cornerRadius * scale, shadowOpacity: clear ? 0 : shadow)
     }
 
     private func restLayout() {

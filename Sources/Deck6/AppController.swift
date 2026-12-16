@@ -1,4 +1,5 @@
 import AppKit
+import ServiceManagement
 
 final class AppController: NSObject, NSApplicationDelegate {
     /// Sent by a second copy of Deck6 to the running one, which then brings the widget over (§5.1).
@@ -22,6 +23,14 @@ final class AppController: NSObject, NSApplicationDelegate {
         let widget = WidgetController(store: store)
         widget.start()
         self.widget = widget
+
+        // Open at Login is on from the start ("set and forget"); the menu turns it off.
+        // macOS shows its own one-time "Login Item Added" notice for this; apps can't skip it.
+        if store.isFirstLaunch, SMAppService.mainApp.status != .enabled {
+            try? SMAppService.mainApp.register()
+            let on = SMAppService.mainApp.status == .enabled
+            store.update { $0.openAtLogin = on }
+        }
 
         DistributedNotificationCenter.default().addObserver(
             self, selector: #selector(reopenRequested), name: Self.reopenNotification, object: nil,

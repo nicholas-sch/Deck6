@@ -17,6 +17,7 @@ final class RootView: NSView {
         super.init(frame: frame)
         addSubview(widgetShadow)
         addSubview(widget)
+        widget.shadowView = widgetShadow
         addSubview(handle)
         addSubview(dots)
     }
@@ -153,6 +154,10 @@ final class WidgetView: NSView {
     private var dragging = false
     /// Adjust mode (§5.6), set by `RootView.setAdjusting`.
     var isAdjusting = false
+    /// The widget's drop shadow (in RootView): it fades out with the glass behind a transparent image.
+    weak var shadowView: NSView?
+    /// The glass and shadow are faded out (or fading) behind a transparent image at rest.
+    private var backgroundCleared = false
 
     var cornerRadius: CGFloat = 20 {
         didSet { needsLayout = true }
@@ -189,6 +194,9 @@ final class WidgetView: NSView {
         addGestureRecognizer(press)
 
         showWelcome()
+        setAccessibilityElement(true)
+        setAccessibilityRole(.image)
+        setAccessibilityLabel("Deck6")
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
@@ -256,6 +264,7 @@ final class WidgetView: NSView {
     }
 
     private func showPane() {
+        restoreBackground(animated: false)
         message.isHidden = false
         glass.isHidden = false
         stack.isHidden = true
@@ -263,17 +272,75 @@ final class WidgetView: NSView {
         needsLayout = true
     }
 
-    func showImage(_ image: CGImage) {
+    func showImage(_ image: CGImage, transparent: Bool = false) {
         message.isHidden = true
         stack.isHidden = false
         stack.showRest(image)
-        // The image covers the glass completely at rest, so skip the blur work.
-        glass.isHidden = true
+        if transparent {
+            clearBackground()
+        } else {
+            restoreBackground(animated: false)
+            // The image covers the glass completely at rest, so skip the blur work.
+            glass.isHidden = true
+        }
+    }
+
+    /// A transparent image sits right on the desktop: the glass and the widget's shadow fade out
+    /// as soon as it lands (a short fade, so there's no hard cut). Core Animation only: a delayed opacity animation, no timer.
+    private func clearBackground() {
+        guard !backgroundCleared else { return }
+        backgroundCleared = true
+        glass.isHidden = false
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        CATransaction.setCompletionBlock { [weak self] in
+            guard let self = self, self.backgroundCleared else { return }
+            self.glass.isHidden = true   // nothing to blur once it's invisible
+        }
+        let start = CACurrentMediaTime()
+        for view in [glass, shadowView].compactMap({ $0 }) {
+            guard let layer = view.layer else { continue }
+            let from = layer.presentation()?.opacity ?? layer.opacity
+            layer.removeAnimation(forKey: "clear")
+            view.alphaValue = 0
+            let fade = CABasicAnimation(keyPath: "opacity")
+            fade.fromValue = from
+            fade.toValue = 0
+            fade.beginTime = start
+            fade.duration = 0.15
+            fade.fillMode = .backwards
+            fade.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            layer.add(fade, forKey: "clear")
+        }
+        CATransaction.commit()
+    }
+
+    /// Brings the glass and shadow back: quickly faded when a scroll starts, at once otherwise.
+    private func restoreBackground(animated: Bool) {
+        guard backgroundCleared else { return }
+        backgroundCleared = false
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for view in [glass, shadowView].compactMap({ $0 }) {
+            guard let layer = view.layer else { continue }
+            let from = layer.presentation()?.opacity ?? layer.opacity
+            layer.removeAnimation(forKey: "clear")
+            view.alphaValue = 1
+            if animated {
+                let fade = CABasicAnimation(keyPath: "opacity")
+                fade.fromValue = from
+                fade.toValue = 1
+                fade.duration = 0.15
+                layer.add(fade, forKey: "clear")
+            }
+        }
+        CATransaction.commit()
     }
 
     /// While scrolling or changing images the glass shows around the shrunk cards.
     func setMoving(_ moving: Bool) {
         if moving {
+            restoreBackground(animated: true)
             glass.isHidden = false
             message.isHidden = true
             stack.isHidden = false
