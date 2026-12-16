@@ -6,7 +6,7 @@
 import AppKit
 
 let out = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "dmg-background.png"
-let size = NSSize(width: 540, height: 440)
+let size = NSSize(width: 540, height: 520)
 let scale: CGFloat = 2
 let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * scale), pixelsHigh: Int(size.height * scale),
                            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
@@ -25,7 +25,7 @@ flip.concat()
 NSColor(calibratedWhite: 0.965, alpha: 1).setFill()
 NSRect(origin: .zero, size: size).fill()
 
-// "Drag" over an arrow between the icons (centered on the icons' artwork, which Finder draws
+// "Move" over an arrow between the icons (centered on the icons' artwork, which Finder draws
 // a little above the position it's given).
 let gray = NSColor(calibratedWhite: 0.6, alpha: 1)
 gray.setStroke()
@@ -45,21 +45,34 @@ func centered(_ text: NSAttributedString, y: CGFloat, x: CGFloat = size.width / 
     let s = text.size()
     text.draw(at: NSPoint(x: x - s.width / 2, y: y))
 }
-centered(NSAttributedString(string: "Drag", attributes: [
+centered(NSAttributedString(string: "Move", attributes: [
     .font: NSFont.systemFont(ofSize: 13, weight: .medium), .foregroundColor: gray]), y: arrowY - 30, x: 267)
 
 // The first open, under the icons and their names.
 let dark = NSColor(calibratedWhite: 0.13, alpha: 1)
 func part(_ t: String, bold: Bool) -> NSAttributedString {
-    NSAttributedString(string: t, attributes: [
-        .font: NSFont.systemFont(ofSize: 18, weight: bold ? .semibold : .regular), .foregroundColor: dark])
+    var a: [NSAttributedString.Key: Any] = [
+        .font: NSFont.systemFont(ofSize: 18, weight: bold ? .semibold : .regular), .foregroundColor: dark]
+    if bold { a[.underlineStyle] = NSUnderlineStyle.single.rawValue }
+    return NSAttributedString(string: t, attributes: a)
 }
 let hint = NSMutableAttributedString()
 hint.append(part("In Applications  →  ", bold: false))
 hint.append(part("right-click", bold: true))
 hint.append(part("  →  ", bold: false))
-hint.append(part("Open", bold: true))
-centered(hint, y: 268)
+hint.append(part("Open", bold: false))
+let hintY: CGFloat = 330
+centered(hint, y: hintY)
+
+// Step numbers in a column on the left: 1 beside the icons, 2 beside the hint.
+func step(_ n: String, midY: CGFloat) {
+    let t = NSAttributedString(string: n, attributes: [
+        .font: NSFont.systemFont(ofSize: 22, weight: .semibold), .foregroundColor: gray])
+    let s = t.size()
+    t.draw(at: NSPoint(x: 34 - s.width / 2, y: midY - s.height / 2))
+}
+step("1", midY: arrowY)
+step("2", midY: hintY + hint.size().height / 2)
 
 NSGraphicsContext.restoreGraphicsState()
 try! rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: out))
