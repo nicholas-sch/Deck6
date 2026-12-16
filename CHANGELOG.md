@@ -1,6 +1,11 @@
 # Changelog
 
-> **Status:** v1.0.0 released. **Later:** a second widget, shapes, a release workflow. See `docs/SPEC.md` §15. Dev aid: run `DECK6_TRACE=1 build/Deck6.app/Contents/MacOS/Deck6` to log scroll events and stack decisions to stderr.
+> **Status:** v1.0.1 released. **Later:** a second widget, shapes, a release workflow. See `docs/SPEC.md` §15. Dev aid: run `DECK6_TRACE=1 build/Deck6.app/Contents/MacOS/Deck6` to log scroll events and stack decisions to stderr.
+
+## [1.0.1] – 2026-12-16
+
+- The menu item is now just "About".
+- The folder name at the top of the menu opens it in Finder on a single click.
 
 ## [1.0.0] – 2026-12-16
 
