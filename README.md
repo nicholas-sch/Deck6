@@ -14,20 +14,20 @@
   <img src="docs/images/demo.gif" width="560" alt="Deck6 on the desktop: swiping between folders and images, then moving and resizing the widget">
 </p>
 
-<p align="center">
- 
-</p>
+<br>
 
 <p align="center">
   On first open:<br>
   Applications → <b><u>right-click</u></b> → Open<br>
-  <sub>Double-clicking only shows a warning</sub><br>
-  <br>
-  <br>
-  <a href="https://github.com/nicholas-sch/Deck6/releases/latest/download/Deck6.dmg"><b>Download Deck6</b></a><br>
-  <sub>Requires macOS 13 or later</sub><br>
-  <br>
+  <sub>Double-clicking only shows a warning</sub>
 </p>
+
+<p align="center">
+  <a href="https://github.com/nicholas-sch/Deck6/releases/latest/download/Deck6.dmg"><b>Download Deck6</b></a><br>
+  <sub>Requires macOS 13 or later</sub>
+</p>
+
+<br>
 
 ## Install
 
