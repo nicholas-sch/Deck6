@@ -1,6 +1,11 @@
 # Changelog
 
-> **Status:** v1.0.3 released. **Later:** a second widget, shapes, a release workflow. See `docs/SPEC.md` §15. Dev aid: run `DECK6_TRACE=1 build/Deck6.app/Contents/MacOS/Deck6` to log scroll events and stack decisions to stderr.
+> **Status:** v1.0.4 released. **Later:** a second widget, shapes, a release workflow. See `docs/SPEC.md` §15. Dev aid: run `DECK6_TRACE=1 build/Deck6.app/Contents/MacOS/Deck6` to log scroll events and stack decisions to stderr.
+
+## [1.0.4] – 2026-12-16
+
+- "Change Image" is now "Image Change Frequency", so it reads as a setting.
+- The menu header reads "Inspo – 12 of 48".
 
 ## [1.0.3] – 2026-12-16
 

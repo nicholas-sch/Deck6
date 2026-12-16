@@ -167,7 +167,7 @@ It's the same pattern as macOS's own Wallpaper settings ("Add Folder…").
 ### 6.4 Rotation
 Each folder has its own rotation interval, set from the right-click menu while that folder is showing.
 
-- `P0` **Change Image** (menu name; "rotation" in this spec): Every 30 Minutes · **Every Hour** (default) · Every 6 Hours · Every Day · Never.
+- `P0` **Image Change Frequency** (menu name; "rotation" in this spec): Every 30 Minutes · **Every Hour** (default) · Every 6 Hours · Every Day · Never.
 - `P0` **Random order, like a shuffled deck of cards:** a folder shows every image once, in random order, then reshuffles. The same image never shows twice in a row, even across a reshuffle. Images added to the folder join the current round at a random spot ahead. The shuffled order is saved, so after a restart it carries on where it left off. Shuffling is instant, even with 10,000 images.
 - `P0` Automatic changes use the **image change animation** (§7.3): the current image shrinks and slides away, and the next one grows to fill the widget.
 
@@ -267,7 +267,7 @@ Inspo · 12 of 48                    ← name, then position in grey; click = Sh
 ──────────────────────────
 Move                      [↑] [↓]
 ──────────────────────────
-Change Image        ▸    Every 30 Minutes
+Image Change Frequency ▸    Every 30 Minutes
                        ✓ Every Hour
                          Every 6 Hours
                          Every Day
@@ -284,7 +284,7 @@ Quit Deck6
 | Item | What it does | Priority |
 |---|---|---|
 | Folder · position | Shows which folder the menu acts on. The position is grey, on the same line. The row highlights like a menu item; clicking it is **Show in Finder** (opens the folder with the current image selected). No tooltip | `P0` |
-| Change Image ▸ | How often this folder changes image | `P0` |
+| Image Change Frequency ▸ | How often this folder changes image | `P0` |
 | Add Folder… | Standard macOS folder picker; adds the folder after the current one | `P0` |
 | Move [↑] [↓] | One row with two arrow buttons that move the current folder up or down the stack. The menu **stays open**, so you can move several places and watch the dots. The arrow that doesn't apply is greyed out (no tooltip). Shown only with 2+ folders | `P0` |
 | (no Adjust item) | Adjust mode is press and hold only (§5.6). Hidden: holding ⌥ turns About into Demo | — |

@@ -663,7 +663,7 @@ final class WidgetController: NSObject, NSMenuDelegate {
             let headerItem = item(folder.name, #selector(showInFinder))
             let title = NSMutableAttributedString(string: folder.name, attributes: [.font: NSFont.menuFont(ofSize: 0)])
             if let detail = detail {
-                title.append(NSAttributedString(string: " · " + detail, attributes: [
+                title.append(NSAttributedString(string: " – " + detail, attributes: [
                     .font: NSFont.menuFont(ofSize: 0), .foregroundColor: NSColor.secondaryLabelColor]))
             }
             headerItem.attributedTitle = title
@@ -725,7 +725,7 @@ final class WidgetController: NSObject, NSMenuDelegate {
     }
 
     private func intervalItem(for folder: Folder) -> NSMenuItem {
-        let parent = NSMenuItem(title: "Change Image", action: nil, keyEquivalent: "")
+        let parent = NSMenuItem(title: "Image Change Frequency", action: nil, keyEquivalent: "")
         let sub = NSMenu()
         sub.autoenablesItems = false
         for interval in RotationInterval.allCases {
