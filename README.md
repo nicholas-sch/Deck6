@@ -23,7 +23,7 @@
   <br>
   <br>
   On first open:<br>
-  Applications → <b>right-click</b> → Open<br>
+  Applications → <b><u>right-click</u></b> → Open<br>
   <sub>Double-clicking only shows a warning</sub><br>
   <br>
 </p>
@@ -60,10 +60,10 @@ scripts/build-app.sh --run
 [MIT](LICENSE)
 
 <sub>Demo photos from Unsplash:
-[1](https://unsplash.com/photos/Qq1fwSLM0N0)
-[2](https://unsplash.com/photos/EZT6qusWOBQ)
-[3](https://unsplash.com/photos/fJWYwHWYQpY)
-[4](https://unsplash.com/photos/Y2ZuTfnKXmo)
-[5](https://unsplash.com/photos/MyO9JWkPq60)
-[6](https://unsplash.com/photos/PM5a_R83-YQ)
-[7](https://unsplash.com/photos/gfXT4unIejE)</sub>
+[Florence](https://unsplash.com/photos/Qq1fwSLM0N0),
+[Portofino](https://unsplash.com/photos/EZT6qusWOBQ),
+[Village](https://unsplash.com/photos/fJWYwHWYQpY),
+[Colosseum](https://unsplash.com/photos/Y2ZuTfnKXmo),
+[Cattle](https://unsplash.com/photos/MyO9JWkPq60),
+[Red train](https://unsplash.com/photos/PM5a_R83-YQ),
+[Cable car](https://unsplash.com/photos/gfXT4unIejE)</sub>
