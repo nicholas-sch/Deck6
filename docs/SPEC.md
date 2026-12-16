@@ -184,7 +184,9 @@ Each folder has its own rotation interval, set from the right-click menu while t
 
 ### 6.5 Live folder updates
 - `P0` New or deleted images show up within a second or two. No restart, no refresh button.
-- `P0` If the current image is deleted, the folder moves on to the next one.
+- `P0` If the current image is deleted, the folder moves on to the next one, with the image change animation if it's on screen.
+- `P0` Changes that arrive during a scroll, drag or resize wait until it's done.
+- `P0` A folder moved to the Trash counts as deleted (“can't be found”); putting it back, or reconnecting its drive, brings it back by itself.
 - `P0` Renamed or moved folders keep working (Deck6 remembers folders with a macOS bookmark, not just a path).
 
 ## 7. Interaction
@@ -562,7 +564,7 @@ flowchart TD
 - Delayed resize cursor: `NSTrackingArea` on each corner zone; show the cursor after a 0.3 s timer, hide it on exit.
 
 ### System
-- Folder watching: FSEvents, debounced ~1 s.
+- Folder watching: one FSEvents stream for all folders (`FolderWatcher`, latency 1 s, `WatchRoot`), only the changed folders re-read (names only); `didMount`/`didUnmount` re-resolve every folder.
 - Folders stored as `URL.bookmarkData()` plus the path; resolve at launch and refresh stale bookmarks.
 - Folder picker: `NSOpenPanel` with `canChooseDirectories`, `canCreateDirectories` and a `message`. No fixed `directoryURL`: the panel remembers the last location (Pictures the first time).
 - Displays: identify with `CGDisplayCreateUUIDFromDisplayID`; listen for `NSApplication.didChangeScreenParametersNotification`.

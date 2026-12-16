@@ -76,6 +76,11 @@ final class Folder {
                 }
             }
         }
+        // Deleted (moved to the Trash) counts as gone: keep watching where it was, so putting it
+        // back brings it back. The bookmark still finds it there.
+        if let u = resolved, u.pathComponents.contains(".Trash") {
+            resolved = nil
+        }
         if resolved == nil {
             resolved = URL(fileURLWithPath: config.path, isDirectory: true)
         }

@@ -37,6 +37,9 @@ final class WidgetController: NSObject, NSMenuDelegate {
     private var displayToken = 0
 
     private var rotationTimer: Timer?
+    private let watcher = FolderWatcher()
+    /// Folders that changed on disk while the stack was busy; refreshed once it's at rest (§6.5).
+    private var pendingRefresh = Set<ObjectIdentifier>()
     private var systemAsleep = false
     private var displayAsleep = false
     private var screenLocked = false
@@ -172,6 +175,7 @@ final class WidgetController: NSObject, NSMenuDelegate {
         widget.folders = folders.map { $0.config }
         widget.currentFolder = currentIndex
         let snapshot = widget
+        watcher.watch(folders.compactMap { $0.url?.path })
         store.update { config in
             if config.widgets.isEmpty {
                 config.widgets = [snapshot]
@@ -517,6 +521,10 @@ final class WidgetController: NSObject, NSMenuDelegate {
         ws.addObserver(self, selector: #selector(displaysDidSleep), name: NSWorkspace.screensDidSleepNotification, object: nil)
         ws.addObserver(self, selector: #selector(displaysDidWake), name: NSWorkspace.screensDidWakeNotification, object: nil)
         ws.addObserver(self, selector: #selector(activeSpaceChanged), name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
+        // A drive coming back (or going away) re-finds its folders (§6.5).
+        ws.addObserver(self, selector: #selector(volumesChanged), name: NSWorkspace.didMountNotification, object: nil)
+        ws.addObserver(self, selector: #selector(volumesChanged), name: NSWorkspace.didUnmountNotification, object: nil)
+        watcher.onChange = { [weak self] paths, rootChanged in self?.filesChanged(paths, rootChanged: rootChanged) }
 
         let dnc = DistributedNotificationCenter.default()
         dnc.addObserver(self, selector: #selector(screenDidLock),
@@ -547,6 +555,54 @@ final class WidgetController: NSObject, NSMenuDelegate {
         placeWindow()
         syncConfig()
         displayCurrent()
+    }
+
+    // MARK: - Live folder updates (§6.5)
+
+    @objc private func volumesChanged() {
+        filesChanged([], rootChanged: true)
+    }
+
+    /// FSEvents reported changes (coalesced over ~1 s). Only the changed folders are re-read,
+    /// file names only; a folder that moved or whose drive came and went is re-found first.
+    private func filesChanged(_ paths: Set<String>, rootChanged: Bool) {
+        var changed: [Folder] = []
+        for folder in folders {
+            if rootChanged {
+                folder.resolve()
+                changed.append(folder)
+            } else if let url = folder.url, paths.contains(FolderWatcher.standardized(url.path)) {
+                changed.append(folder)
+            }
+        }
+        for folder in changed {
+            if view.stack.isBusy || settling {
+                pendingRefresh.insert(ObjectIdentifier(folder))
+            } else {
+                refresh(folder)
+            }
+        }
+        syncConfig()   // re-watches if a folder's location changed
+    }
+
+    /// Re-reads one folder. If it's on screen and its current image went away, the next one
+    /// comes in with the image change animation; other changes show without one.
+    private func refresh(_ folder: Folder) {
+        let wasState = folder.state
+        let currentChanged = folder.scan()
+        persist(folder)
+        guard folder === currentFolder else {
+            trimCacheAndPreload()
+            return
+        }
+        if currentChanged, wasState == .ok, folder.state == .ok, let name = folder.currentName {
+            showAdvanced(folder, name, attempts: 0)
+        } else if currentChanged || wasState != folder.state {
+            displayCurrent()
+        } else {
+            trimCacheAndPreload()
+        }
+        scheduleTimer()
     }
 
     // MARK: - Menu (§8)
@@ -1015,6 +1071,11 @@ extension WidgetController: StackViewDataSource {
 extension WidgetController: StackViewDelegate {
     func stackInteraction(_ active: Bool) {
         view.setMoving(active)
+        if !active, !pendingRefresh.isEmpty {
+            let waiting = folders.filter { pendingRefresh.contains(ObjectIdentifier($0)) }
+            pendingRefresh.removeAll()
+            DispatchQueue.main.async { [weak self] in waiting.forEach { self?.refresh($0) } }
+        }
         if !active {
             displayCurrent()
             trimCacheAndPreload()
