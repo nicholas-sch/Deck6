@@ -50,7 +50,7 @@ Settings live in `~/Library/Application Support/Deck6/` (`config.json`, `order/<
 - `FolderWatcher.swift`: one FSEvents stream for the folders (live updates)
 - `ScrollInput.swift`: trackpad and mouse-wheel interpretation (axis lock, flicks, wheel stepping)
 - `PageDotsView.swift`: the page dots
-- `MoveRowView.swift`: custom menu rows: the header (click = Show in Finder) and Move [↑] [↓] (keeps the menu open)
+- `MoveRowView.swift`: the custom menu row Move [↑] [↓] (keeps the menu open)
 - `WidgetController.swift`: rotation timing, menu, wiring
 
 ## Working style

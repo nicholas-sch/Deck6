@@ -659,11 +659,15 @@ final class WidgetController: NSObject, NSMenuDelegate {
             folder.scan()
             // The header: name, then the position in grey. Clicking it is Show in Finder (§8).
             let detail = folder.state == .ok ? "\(folder.positionInRound) of \(folder.imageCount)" : nil
-            let headerItem = NSMenuItem()
-            headerItem.view = HeaderRowView(name: folder.name, detail: detail) { [weak self] in
-                guard let self = self, self.currentFolder?.state != .missing else { return }
-                self.showInFinder()
+            // A plain menu item (not a custom view): it reacts to a single click like any other.
+            let headerItem = item(folder.name, #selector(showInFinder))
+            let title = NSMutableAttributedString(string: folder.name, attributes: [.font: NSFont.menuFont(ofSize: 0)])
+            if let detail = detail {
+                title.append(NSAttributedString(string: " · " + detail, attributes: [
+                    .font: NSFont.menuFont(ofSize: 0), .foregroundColor: NSColor.secondaryLabelColor]))
             }
+            headerItem.attributedTitle = title
+            headerItem.isEnabled = folder.state != .missing
             menu.addItem(headerItem)
             menu.addItem(.separator())
 

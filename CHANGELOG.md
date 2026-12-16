@@ -5,6 +5,7 @@
 ## [1.0.3] – 2026-12-16
 
 - No Adjust item in the menu: press and hold the widget to move or resize it.
+- The folder name at the top of the menu opens it in Finder on a single click (now a standard menu item).
 
 ## [1.0.2] – 2026-12-16
 
