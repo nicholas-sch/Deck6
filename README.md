@@ -5,8 +5,9 @@
 <h1 align="center">Deck6</h1>
 
 <p align="center">
-  A picture widget for your Mac desktop.<br>
-  Up to six folders of images, one scroll away. Light, native and offline.
+  A picture widget for your Mac.<br>
+  Up to six folders of images, one scroll away.<br>
+  Light, native, offline.
 </p>
 
 <p align="center">
@@ -15,24 +16,23 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/demo.gif" width="640" alt="Deck6 on the desktop: swiping between folders and images, then moving and resizing the widget">
+  <img src="docs/images/demo.gif" width="560" alt="Deck6 on the desktop: swiping between folders and images, then moving and resizing the widget">
 </p>
 
 ## Install
 
-1. Open `Deck6.dmg` and drag **Deck6** into **Applications**.
-2. Open Deck6 from Applications.
-3. Deck6 isn't from the App Store, so macOS asks once before opening it:
+1. Open `Deck6.dmg` → drag **Deck6** into **Applications** and open it.
+2. Deck6 isn't from the App Store, so macOS asks once before opening it:
    - **macOS 13 or 14:** right-click Deck6, choose **Open**, then **Open** again.
    - **macOS 15 or later:** open **System Settings → Privacy & Security**, scroll down and click **Open Anyway** next to Deck6.
 
-Deck6 starts at login. Turn that off in the right-click menu.
+Deck6 starts at login.
 
 ## How to use
 
 - **Right-click → Add Folder…** to pick a folder of images.
 - **Scroll up and down** to switch folders.
-- **Swipe sideways** to change images. They also change on their own, every hour by default.
+- **Swipe sideways** to change images. (They change on their own, every hour by default.)
 - **Press and hold →** drag to move, drag a corner to resize.
 - **Right-click** to open the menu.
 
