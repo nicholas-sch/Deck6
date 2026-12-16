@@ -169,7 +169,7 @@ Each folder has its own rotation interval, set from the right-click menu while t
 **Timing** (`P0`):
 - Each folder remembers when its image last changed. An image is due once the interval has passed in **real time**. Sleep, a locked screen and restarts all count.
 - Nothing ticks in the background. Deck6 sets one wake-up for the moment the visible folder is due, like an alarm clock.
-- When the Mac wakes, the screen unlocks or Deck6 starts, every folder whose time has passed moves forward **one image** (never a burst) and its clock restarts from then.
+- When the Mac wakes, the screen unlocks or Deck6 starts, every folder whose time has passed moves forward **one image** (never a burst) and its clock restarts from then. The folder on screen keeps its old image for ~1.5 s, then changes with the image change animation, so you see it happen.
 - While the screen is off or locked, nothing changes (nobody would see it), but the clock keeps running.
 - Folders out of view follow the same rule. If a folder's time passed while you were looking at another one, it's **already showing its new image** when you scroll to it; nothing changes in front of you.
 - A change never interrupts a scroll, drag or resize. It waits until you're done.
@@ -542,7 +542,7 @@ flowchart TD
 - Folder limit: if a folder lists more than 10,000 images, show the too-many state and don't build a shuffle. Shuffling is a Fisher–Yates pass over file names: well under a millisecond at 10,000.
 - Shuffle bag per folder: an ordered list of file names plus a position, saved in `order/<folder-id>.json` next to `config.json`. At the end of a round, reshuffle so the first image isn't the last one shown. Keep the last 50 shown names for Previous. New files go in at a random position after the current one; deleted files are removed.
 - One `Timer` for the visible folder's due time, with ~10% tolerance. No timer when the interval is Never.
-- On system wake (`NSWorkspace.didWakeNotification`), display wake (`NSWorkspace.screensDidWakeNotification`), screen unlock (`com.apple.screenIsUnlocked`) and launch: advance each overdue folder by exactly one image and set `lastChanged = now`.
+- On system wake (`NSWorkspace.didWakeNotification`), display wake (`NSWorkspace.screensDidWakeNotification`), screen unlock (`com.apple.screenIsUnlocked`) and launch: advance each overdue folder by exactly one image and set `lastChanged = now`. The visible folder waits ~1.5 s first, so the last image stays on screen for a moment, then changes with the image change animation.
 - While the screen is asleep or locked, don't change images; the check on return catches up.
 - If the clock jumps backwards (`now < lastChanged`), reset `lastChanged = now`.
 

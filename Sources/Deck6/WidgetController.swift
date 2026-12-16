@@ -8,6 +8,8 @@ final class WidgetController: NSObject, NSMenuDelegate {
     /// Fixed at every size, like Finder windows: resizing changes the sides, never the corners (§5.2).
     static let cornerRadius: CGFloat = 36
     static let autoChangeDuration: CFTimeInterval = 0.8
+    /// How long an overdue image stays on screen after wake, unlock or launch before it changes.
+    static let overdueDelay: TimeInterval = 1.5
     /// Adjust mode ends by itself after this long without input (§5.6).
     static let adjustTimeout: TimeInterval = 7
 
@@ -386,10 +388,12 @@ final class WidgetController: NSObject, NSMenuDelegate {
 
         let now = Date()
         let last = folder.config.lastChanged ?? now
-        let due = max(last.addingTimeInterval(seconds), now.addingTimeInterval(1))
+        // Already overdue (back from sleep or lock, or launch): change shortly, with the animation.
+        let overdue = last.addingTimeInterval(seconds) <= now.addingTimeInterval(Self.overdueDelay)
+        let due = overdue ? now.addingTimeInterval(Self.overdueDelay) : last.addingTimeInterval(seconds)
         let timer = Timer(fireAt: due, interval: 0, target: self, selector: #selector(rotationDue),
                           userInfo: nil, repeats: false)
-        timer.tolerance = min(seconds * 0.1, 60)
+        timer.tolerance = overdue ? 0.1 : min(seconds * 0.1, 60)
         RunLoop.main.add(timer, forMode: .common)
         rotationTimer = timer
     }
@@ -408,9 +412,11 @@ final class WidgetController: NSObject, NSMenuDelegate {
     }
 
     /// On launch, wake and unlock: every overdue folder moves forward exactly one image (§6.4).
+    /// The visible folder isn't advanced here: it keeps yesterday's image on screen for a moment,
+    /// then its overdue timer (see scheduleTimer) changes it with the image change animation.
     private func catchUp() {
         let now = Date()
-        for folder in folders {
+        for (i, folder) in folders.enumerated() {
             folder.scan()
             defer { persist(folder) }
             guard let seconds = folder.config.interval.seconds else { continue }
@@ -419,7 +425,7 @@ final class WidgetController: NSObject, NSMenuDelegate {
                 folder.config.lastChanged = now
                 continue
             }
-            if now.timeIntervalSince(last) >= seconds, folder.state == .ok, folder.imageCount > 1 {
+            if i != currentIndex, now.timeIntervalSince(last) >= seconds, folder.state == .ok, folder.imageCount > 1 {
                 folder.advance()
                 folder.config.lastChanged = now
             }
