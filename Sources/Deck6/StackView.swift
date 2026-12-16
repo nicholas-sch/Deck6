@@ -8,6 +8,8 @@ protocol StackViewDataSource: AnyObject {
     /// The visible folder's next (+1) or previous (−1) image, if decoded.
     func stackNeighborImage(_ direction: Int) -> CGImage?
     func stackCanStep(_ direction: Int) -> Bool
+    /// Starts decoding the visible folder's image two steps away (+2 / −2), if it isn't yet.
+    func stackPrefetch(_ direction: Int)
     /// Whether a folder shows an image (false for empty or missing folders, which show a pane).
     func stackFolderHasImage(_ index: Int) -> Bool
 }
@@ -142,6 +144,10 @@ final class StackView: NSView {
     private var pendingRoll = 0
     private var waitToken = 0
     private var lastNotch: CFTimeInterval = 0
+    /// Shift + wheel steps: where the current one is, and one step lined up behind it.
+    private enum WheelPhase { case none, sliding, growing }
+    private var wheelPhase = WheelPhase.none
+    private var wheelQueued = 0
     private var spinning = false
 
     /// True if this wheel notch belongs to a fast spin.
@@ -328,6 +334,8 @@ final class StackView: NSView {
             queuedSteps = 0
             heading = 0
             pendingRoll = 0
+            wheelPhase = .none
+            wheelQueued = 0
             autoChangeInFlight = false
             cards[1].contents = image
             cards[0].contents = nil
@@ -697,6 +705,8 @@ final class StackView: NSView {
         animationID += 1
         noAnim { for c in cards { c.freeze() } }
         queuedSteps = 0
+        wheelPhase = .none
+        wheelQueued = 0
         mode = .trackingHorizontal
         u = max(-t, min(t, shown))
         origin = heading
@@ -802,7 +812,20 @@ final class StackView: NSView {
             wheelSlide(direction)
             return
         }
-        // Mid-slide: caught where it is and carried on, like a flick.
+        switch wheelPhase {
+        case .sliding:
+            // Lined up: plays the moment this slide lands (never caught half-done, which stalled).
+            wheelQueued = max(-1, min(1, wheelQueued + direction))
+            return
+        case .growing:
+            // Growing back after a wheel step: the next slide starts at once, from where it is.
+            animationID += 1
+            wheelSlide(direction)
+            return
+        case .none:
+            break
+        }
+        // Mid trackpad landing or image change: caught where it is and carried on, like a flick.
         guard beginHorizontal() else { return }
         endHorizontal(velocity: CGFloat(direction) * Self.wheelSpeed * travel, average: 0, wheel: true)
     }
@@ -810,11 +833,16 @@ final class StackView: NSView {
     /// One wheel step from rest, both ways in one motion: forward, the image slides off to the
     /// left while the next grows underneath; back, the previous image slides in from the left
     /// over the current one (the same as the trackpad). Not decoded yet: it changes at once.
-    private func wheelSlide(_ direction: Int) {
+    private func wheelSlide(_ direction: Int, duration: CFTimeInterval = 0.32) {
         guard hasImage, let image = dataSource?.stackNeighborImage(direction) else {
+            wheelPhase = .none
+            wheelQueued = 0
             jumpImage(direction)
             return
         }
+        wheelPhase = .sliding
+        // The wheel may well turn on: get the image after this one ready while this one slides.
+        dataSource?.stackPrefetch(direction)
         let t = travel
         mode = .animatingHorizontal
         heading = direction
@@ -837,7 +865,7 @@ final class StackView: NSView {
             }
             cards[1].z = direction > 0 ? 2 : 1
         }
-        animate(0.32, Self.wheelSlide, {
+        animate(duration, Self.wheelSlide, {
             horizontalLayout(CGFloat(direction) * t, previousSide: direction < 0)
         }, then: { [weak self] in
             guard let self = self else { return }
@@ -850,7 +878,15 @@ final class StackView: NSView {
                 self.cards[0].isHidden = true
                 self.cards[2].isHidden = true
             }
-            self.growToRest(0.22)
+            if self.wheelQueued != 0, self.dataSource?.stackCanStep(self.wheelQueued) == true {
+                let d = self.wheelQueued
+                self.wheelQueued = 0
+                self.wheelSlide(d, duration: 0.26)
+                return
+            }
+            self.wheelQueued = 0
+            self.wheelPhase = .growing
+            self.growToRest(0.22, completion: { self.wheelPhase = .none })
         })
     }
 

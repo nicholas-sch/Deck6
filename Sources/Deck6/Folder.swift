@@ -61,11 +61,40 @@ final class Folder {
     /// The image `retreat()` would go back to: the last one shown (up to 50 back); with no
     /// history (a new folder, or past the 50), the one before in the shuffled order, wrapping
     /// around, so Previous never runs out either.
-    var peekPrevious: String? {
+    var peekPrevious: String? { Self.previous(in: bag) }
+
+    private static func previous(in bag: ShuffleBag) -> String? {
         if let last = bag.history.last { return last }
         let n = bag.order.count
         guard n >= 2 else { return nil }
         return bag.order[(bag.position - 1 + n) % n]
+    }
+
+    /// One step back: the previous image goes right before the current one, so Next returns
+    /// to where you were.
+    private static func stepBack(_ bag: inout ShuffleBag) -> Bool {
+        guard let previous = Self.previous(in: bag) else { return false }
+        if !bag.history.isEmpty { bag.history.removeLast() }
+        if let i = bag.order.firstIndex(of: previous) {
+            bag.order.remove(at: i)
+            if i < bag.position { bag.position -= 1 }
+        }
+        bag.order.insert(previous, at: bag.position)
+        return true
+    }
+
+    /// Best guess at the image two steps away (+2 / −2), for decoding ahead while a step
+    /// plays; nil across a round's end (a wrong or missing guess only costs a decode).
+    func peekTwo(_ direction: Int) -> String? {
+        let n = bag.order.count
+        guard n >= 3 else { return nil }
+        if direction > 0 {
+            let i = bag.position + 2
+            return bag.order.indices.contains(i) ? bag.order[i] : nil
+        }
+        var after = bag
+        guard Self.stepBack(&after) else { return nil }
+        return Self.previous(in: after)
     }
 
     // MARK: Location
@@ -213,13 +242,7 @@ final class Folder {
     /// Steps back to the last image shown (§7.3 Previous). Returns it, or nil if there's none.
     @discardableResult
     func retreat() -> String? {
-        guard let previous = bag.history.popLast() ?? peekPrevious else { return nil }
-        // Put it right before the current image, so Next returns to where you were.
-        if let i = bag.order.firstIndex(of: previous) {
-            bag.order.remove(at: i)
-            if i < bag.position { bag.position -= 1 }
-        }
-        bag.order.insert(previous, at: bag.position)
+        guard Self.stepBack(&bag) else { return nil }
         config.currentImage = bag.current
         return bag.current
     }

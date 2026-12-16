@@ -1056,6 +1056,11 @@ extension WidgetController: StackViewDataSource {
         return cachedOrRequest(folder, direction > 0 ? folder.peekNext : folder.peekPrevious)
     }
 
+    func stackPrefetch(_ direction: Int) {
+        guard let folder = currentFolder else { return }
+        _ = cachedOrRequest(folder, folder.peekTwo(direction))
+    }
+
     func stackFolderHasImage(_ index: Int) -> Bool {
         folders.indices.contains(index) && folders[index].state == .ok
     }
