@@ -1,8 +1,8 @@
 ---
 title: "Deck6 — Product & Technical Spec"
 status: final draft
-version: 1.4
-updated: 2026-12-15
+version: 1.5
+updated: 2026-12-16
 platform: macOS 13+
 tags:
   - project
@@ -84,7 +84,7 @@ It has no Dock icon and no menu bar icon, never steals focus, and uses almost no
 - `P0` **Soft shadow**, drawn by Deck6 (not the window server: its shadow can't be tuned and gets a hard rim in Dark mode), so the widget stands apart from busy wallpapers. Shaped like an active macOS window's shadow, a little lighter: dropped well below, so the top corners are nearly clear and it's heaviest under the middle. It moves with the widget (wiggle, pulse). The window has transparent padding for it (40 pt above, 56 pt at the sides, 80 pt below); the page dots sit in it. Clicks on the shadow itself don't reach the desktop.
 
 ### 5.3 Shapes
-`P0` Square only · `P1` all five.
+`P0` Square only · **Later** the other four (after v1.0).
 
 | Shape | Ratio |
 |---|---|
@@ -128,7 +128,6 @@ Moving and resizing happen only in **Adjust mode**, so a stray click or drag can
 
 ### 5.7 Resizing
 - `P0` **Only in Adjust mode, and only the corners resize.** Drag any corner (not just the one with the handle), like a normal window: the opposite corner stays fixed and the shape stays locked. The edges never resize.
-- `P1` The diagonal resize cursor appears only after the pointer rests on a corner for a moment (~0.3 s), so it doesn't flicker when you just pass over. Dragging a corner resizes straight away, cursor or not.
 - `P0` The corner grab zone reaches slightly beyond the rounded corner, so it's easy to hit.
 - `P0` **Magnetic sizes:** it follows the pointer, but near each size (within ~24 pt) it sticks firmly (moving only 6% as far as the pointer) until you pull away; in between it follows the pointer, faster, to catch up. Only sizes that fit the size limits and the safe margin. On release it glides to the nearest size, and onto a margin if close. The wiggle pauses while resizing.
 - `P0` The image scales smoothly while you drag, then re-renders sharp at the new size when you let go.
@@ -204,7 +203,7 @@ Each folder has its own rotation interval, set from the right-click menu while t
 | Drag outside Adjust mode | Nothing |
 | Click or double-click | Nothing, ever (no accidental actions) |
 | Press and hold (~0.5 s) | Adjust mode (§5.6) |
-| Hover | Nothing, except the resize cursor on the corners |
+| Hover | Nothing (the Adjust-mode corner handle shows where to resize; no resize cursor) |
 
 All `P0`.
 - Direction follows the system's **Natural scrolling** setting.
@@ -227,10 +226,10 @@ Changing images uses the same language as the stack (§7.4): shrink, move, grow,
 
 - `P0` **Next** (~0.6 s):
   1. The current image shrinks to ~86%, its corners shrinking in proportion (same shape as the widget), and the glass shows around it.
-  2. It slides off to the left with a soft shadow. The next image is waiting underneath, already decoded, at ~70%, clearly smaller.
+  2. It slides off to the left with a soft shadow. The next image is waiting underneath, already decoded, at ~60%, clearly smaller.
   3. The next image grows to fill the widget.
 - `P0` **Previous:** the mirror. The current image shrinks, the previous image enters shrunk from the left on top, then grows to fill the widget (~0.6 s).
-- `P0` While the top image slides away, the one underneath grows from ~70% to ~86%. When the slide ends it sits exactly where the top image started, so changes **roll on** seamlessly.
+- `P0` While the top image slides away, the one underneath grows from ~60% to ~86%. When the slide ends it sits exactly where the top image started, so changes **roll on** seamlessly.
 - `P0` **Trackpad:** the current image shrinks and follows your fingers (2×, so small fidgets show). Keep swiping and it rolls through more images. On release it lands at once by the same rules as §7.2 (slow: nearest image; flick: one image; sent rolling: one more). Each image passed counts as one Next or Previous.
 - `P0` **Shift + mouse wheel:** every notch is one image, queued like §7.2.
 - `P0` Automatic changes play the same animation, a little slower (~0.8 s).
@@ -244,7 +243,7 @@ Used when switching folders.
 
 1. **At rest:** the image fills the widget.
 2. **Scroll starts:** the image shrinks just a little, to ~95%, revealing the glass background. Its corner radius shrinks **in proportion**, so it keeps the widget's shape. The dots fade in.
-3. **While swiping:** the column of images (previous folder above, next folder below) slides with your fingers. Size follows position: the folder you leave keeps shrinking down to ~80% at the halfway point, while the one you scroll to grows in mirror image, back to ~95% as it reaches the middle.
+3. **While swiping:** the column of images (previous folder above, next folder below) slides with your fingers. Size follows position: the folders above and below wait at ~55%; the folder you leave keeps shrinking down to ~80% at the halfway point, while the one you scroll to grows in mirror image, back to ~95% as it reaches the middle.
 4. **Release:** it lands at once on the folder chosen by §7.2, settling in ~0.2 s per folder with barely any overshoot.
 5. **Settle:** the new image grows back to fill the widget (~0.2 s). The dots fade out 1 s later.
 
@@ -278,12 +277,6 @@ Add Folder…
 ──────────────────────────
 Remove “Inspo”                      ← hold ⌥: Remove All Folders
 ──────────────────────────
-Shape               ▸  ✓ Square
-                         Portrait
-                         Landscape
-                         Tall
-                         Wide
-──────────────────────────
 Adjust
 ✓ Open at Login
 About Deck6
@@ -299,7 +292,7 @@ Quit Deck6
 | Adjust | Enters Adjust mode (§5.6) | `P0` (M3) |
 | Remove "…" | Removes the folder from the widget (files untouched). No confirmation. | `P0` |
 | Remove All Folders | Hidden: holding ⌥ (Option) turns Remove "…" into it. Removes every folder (files untouched): back to the first-launch state. No confirmation. Only with 2+ folders | `P0` |
-| Shape ▸ | Square, Portrait, Landscape, Tall, Wide | `P1` |
+| Shape ▸ | Square, Portrait, Landscape, Tall, Wide | Later |
 | Open at Login | Starts Deck6 when you log in | `P1` |
 | About Deck6 | Standard macOS About window: icon, version, GitHub link | `P1` |
 | Quit Deck6 | Quits completely | `P0` |
@@ -481,7 +474,7 @@ Claude Code writes the code; you test, give feedback and make the calls. A sessi
 - **Done when:** every `P0` item works and the performance budget (§11) is met
 
 ### M4 — Polish & ship v1.0 (all `P1` done) · 2–3 sessions
-- Shapes, magnetic margins, delayed resize cursor, Open at Login, About, "open again" to bring the widget over, transparent PNGs, accessibility
+- Open at Login, About, magnetic margins, "open again" to bring the widget over, transparent PNGs, accessibility
 - App icon, README with demo GIF, automatic releases
 - Friends test on Apple Silicon and newer macOS, then tag `v1.0.0`
 - **Done when:** a stranger can install and use it from the README alone
@@ -489,6 +482,8 @@ Claude Code writes the code; you test, give feedback and make the calls. A sessi
 **Rough total:** 7–11 sessions.
 
 ### Later
+- Shapes: Portrait, Landscape, Tall and Wide (§5.3). Square only in v1.0.
+- *Dropped:* the delayed diagonal resize cursor. The Adjust-mode corner handle does that job.
 - More than one widget (max 4)
 - Smart crop: keep faces and subjects in frame with Apple's on-device Vision framework (about one session)
 - Glass rim: a hairline Liquid Glass-style edge highlight (evaluate after v1.0)
@@ -562,7 +557,6 @@ flowchart TD
   - A gesture that starts mid-animation reads the cards' presentation layers and continues tracking from there. Each image passed calls Next/Previous on the folder.
   - Wheel (or Shift + wheel): every event is a synthetic flick (20 cards/s) through the same begin/catch/land path as the trackpad. No queue.
 - Move and resize (Adjust mode only): custom `mouseDown` / `mouseDragged` tracking with corner hit zones; clamp to the limits and the safe margin on every event. Wiggle: a repeating `transform` keyframe animation (97% scale, ±1.2°) on the widget layer. Exit on `NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDown)` (no permission needed for mouse events). The 7 s timeout is a one-shot `DispatchWorkItem` that exists only while adjusting.
-- Delayed resize cursor: `NSTrackingArea` on each corner zone; show the cursor after a 0.3 s timer, hide it on exit.
 
 ### System
 - Folder watching: one FSEvents stream for all folders (`FolderWatcher`, latency 1 s, `WatchRoot`), only the changed folders re-read (names only); `didMount`/`didUnmount` re-resolve every folder.

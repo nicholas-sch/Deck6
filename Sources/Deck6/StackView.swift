@@ -115,8 +115,9 @@ final class StackView: NSView {
     // Sizes as a fraction of the widget. Corners scale with the cards.
     static let touchScale: CGFloat = 0.95      // the current folder as soon as a scroll starts
     static let stackScale: CGFloat = 0.80      // folders halfway between two positions
+    static let farScale: CGFloat = 0.55        // folders a whole step away (above and below)
     static let topScale: CGFloat = 0.86        // the image that moves
-    static let underScale: CGFloat = 0.70      // the image waiting underneath
+    static let underScale: CGFloat = 0.60      // the image waiting underneath
     static let columnSpacing: CGFloat = 0.92   // center-to-center distance between folders, × height
     /// A wheel notch plays as a flick this fast (cards/s): a landing of about 0.22 s.
     static let wheelSpeed: CGFloat = 20
@@ -226,11 +227,12 @@ final class StackView: NSView {
     }
 
     /// A folder card's size by its distance from the middle (in folder steps): 95% in the middle,
-    /// shrinking to 80% half a step away, and staying there further out. So the folder you leave
+    /// 80% half a step away and 55% a whole step away (and further out). So the folder you leave
     /// shrinks as you scroll and the one you scroll to grows, mirror images of each other.
     private func verticalScale(distance: CGFloat) -> CGFloat {
-        let d = min(1, abs(distance) / 0.5)
-        return Self.touchScale - (Self.touchScale - Self.stackScale) * d
+        let d = abs(distance)
+        if d <= 0.5 { return Self.touchScale - (Self.touchScale - Self.stackScale) * d / 0.5 }
+        return Self.stackScale - (Self.stackScale - Self.farScale) * min(1, (d - 0.5) / 0.5)
     }
 
     private func verticalLayout(_ offset: CGFloat) {
@@ -246,9 +248,9 @@ final class StackView: NSView {
     }
 
     /// `offset` ≥ 0: the current image (card 1) slides left while the next one (card 2) grows
-    /// underneath from 70% to 86%, so at `travel` it sits exactly where card 1 started.
+    /// underneath from 60% to 86%, so at `travel` it sits exactly where card 1 started.
     /// `offset` < 0 (or `previousSide`): the previous image (card 0) comes in from the left over
-    /// the current one, which shrinks from 86% to 70%.
+    /// the current one, which shrinks from 86% to 60%.
     private func horizontalLayout(_ offset: CGFloat, previousSide: Bool = false) {
         let t = travel
         let progress = min(1, abs(offset) / t)
@@ -527,7 +529,7 @@ final class StackView: NSView {
     private func prepareVertical() {
         noAnim {
             loadVerticalContents()
-            let s = Self.stackScale
+            let s = Self.farScale
             place(cards[0], CGPoint(x: mid.x, y: mid.y + spacing), s)
             place(cards[2], CGPoint(x: mid.x, y: mid.y - spacing), s)
             cards[0].z = 1
