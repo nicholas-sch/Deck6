@@ -928,15 +928,15 @@ final class WidgetController: NSObject, NSMenuDelegate {
         scheduleTimer()
     }
 
+    /// Adds one or more folders (⌘-click to pick several), up to the limit, right after the
+    /// visible one. The same folder may be added more than once: each copy has its own shuffle
+    /// and rotation interval (§6.1).
     @objc private func addFolder() {
-        guard folders.count < Self.maxFolders,
-              let url = chooseFolder(message: "Choose a folder of images. Deck6 shows the images inside it.",
-                                     prompt: "Add Folder")
-        else { return }
-
-        if let existing = folders.firstIndex(where: { $0.url?.standardizedFileURL == url.standardizedFileURL }) {
-            currentIndex = existing
-        } else {
+        guard folders.count < Self.maxFolders else { return }
+        let urls = chooseFolders(message: "Choose folders of images. Deck6 shows the images inside them.",
+                                 prompt: "Add", multiple: true)
+        guard !urls.isEmpty else { return }
+        for url in urls.prefix(Self.maxFolders - folders.count) {
             let id = "f" + UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(8).lowercased()
             let config = FolderConfig(id: id, path: url.path,
                                       bookmark: (try? url.bookmarkData())?.base64EncodedString(),
@@ -1013,6 +1013,10 @@ final class WidgetController: NSObject, NSMenuDelegate {
 
     /// The standard folder picker. Deck6 activates only while it's open, then hands focus back.
     private func chooseFolder(message: String, prompt: String) -> URL? {
+        chooseFolders(message: message, prompt: prompt, multiple: false).first
+    }
+
+    private func chooseFolders(message: String, prompt: String, multiple: Bool) -> [URL] {
         let previous = NSWorkspace.shared.frontmostApplication
         NSApp.activate(ignoringOtherApps: true)
 
@@ -1020,7 +1024,7 @@ final class WidgetController: NSObject, NSMenuDelegate {
         open.canChooseDirectories = true
         open.canChooseFiles = false
         open.canCreateDirectories = true
-        open.allowsMultipleSelection = false
+        open.allowsMultipleSelection = multiple
         open.message = message
         open.prompt = prompt
         let usedKey = "folderPickerUsed"
@@ -1036,7 +1040,7 @@ final class WidgetController: NSObject, NSMenuDelegate {
             NSApp.hide(nil)
             panel.orderFrontRegardless()
         }
-        return response == .OK ? open.url : nil
+        return response == .OK ? open.urls : []
     }
 }
 

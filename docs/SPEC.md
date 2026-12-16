@@ -139,11 +139,12 @@ Moving and resizing happen only in **Adjust mode**, so a stray click or drag can
 Deck6 shows folders that already exist on your Mac. It never copies or moves your images.
 
 1. Make a folder in Finder for each set of images (one per mood board, for example), anywhere you like: Documents, Pictures, an external drive. Save or drag images into it.
-2. Right-click the widget → **Add Folder…** and pick the folder in the standard macOS picker. A line at the top says *"Choose a folder of images. Deck6 shows the images inside it."* The picker opens where you last chose a folder (Pictures the first time) and has a **New Folder** button.
+2. Right-click the widget → **Add Folder…** and pick the folder in the standard macOS picker (⌘-click to pick several at once; past 6, only the first ones are added). A line at the top says *"Choose folders of images. Deck6 shows the images inside them."* The picker opens where you last chose a folder (Pictures the first time) and has a **New Folder** button.
 3. From then on, manage images in Finder. Add or delete images and the widget updates by itself.
 
 It's the same pattern as macOS's own Wallpaper settings ("Add Folder…").
 
+- `P0` The same folder can be added more than once; each copy has its own shuffle and rotation interval.
 - `P0` **Max 6 folders per widget.** At the limit, "Add Folder…" is greyed out, with a tooltip saying why.
 - `P0` **Up to 10,000 images per folder.** Only file names are read up front and images load one at a time, so even a full folder stays fast. A bigger folder shows a message instead of images (§9).
 - `P0` A new folder goes **right after the current one**, and the widget scrolls to it.
