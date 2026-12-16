@@ -13,7 +13,8 @@ final class WidgetController: NSObject, NSMenuDelegate {
     static let sizes: [CGFloat] = [170, 240, 300, 364, 440]
     static let defaultSize: CGFloat = 240
     /// Fixed at every size, like Finder windows: resizing changes the sides, never the corners (§5.2).
-    static let cornerRadius: CGFloat = 36
+    /// Corner radius: fixed at every size, a little less at the smallest so it doesn't look like a circle.
+    static func cornerRadius(side: CGFloat) -> CGFloat { side <= sizes[0] ? 38 : 46 }
     static let autoChangeDuration: CFTimeInterval = 0.8
     /// How long an overdue image stays on screen after wake, unlock or launch before it changes.
     static let overdueDelay: TimeInterval = 1.5
@@ -230,7 +231,7 @@ final class WidgetController: NSObject, NSMenuDelegate {
             decoded.removeAll()
             dropped = true
         }
-        view.cornerRadius = Self.cornerRadius
+        view.cornerRadius = Self.cornerRadius(side: side)
         root.layoutSubtreeIfNeeded()
 
         // Remember the placement only on the home display (or when there's no home yet), so a
@@ -712,6 +713,7 @@ final class WidgetController: NSObject, NSMenuDelegate {
         let login = item("Open at Login", #selector(toggleOpenAtLogin))
         login.state = SMAppService.mainApp.status == .enabled ? .on : .off
         menu.addItem(login)
+        menu.addItem(item("About Deck6", #selector(showAbout)))
         menu.addItem(item("Quit Deck6", #selector(quit)))
         return menu
     }
@@ -1309,6 +1311,31 @@ final class WidgetController: NSObject, NSMenuDelegate {
 
     @objc private func quit() {
         NSApp.terminate(nil)
+    }
+
+    /// The standard About panel with a link to the project. Like the folder picker, Deck6
+    /// activates only while it's open, then hands focus back.
+    @objc private func showAbout() {
+        let previous = NSWorkspace.shared.frontmostApplication
+        NSApp.activate(ignoringOtherApps: true)
+        let credits = NSMutableAttributedString(string: "Fully offline. Never changes your files.\n",
+                                                attributes: [.font: NSFont.systemFont(ofSize: 11),
+                                                             .foregroundColor: NSColor.secondaryLabelColor])
+        let url = "https://github.com/nicholas-sch/Deck6"
+        credits.append(NSAttributedString(string: "github.com/nicholas-sch/Deck6",
+                                          attributes: [.font: NSFont.systemFont(ofSize: 11),
+                                                       .link: URL(string: url) as Any]))
+        let centered = NSMutableParagraphStyle()
+        centered.alignment = .center
+        credits.addAttribute(.paragraphStyle, value: centered, range: NSRange(location: 0, length: credits.length))
+        NSApp.orderFrontStandardAboutPanel(options: [.credits: credits])
+        guard let about = NSApp.windows.first(where: { $0.isVisible && $0 !== panel && $0.canBecomeKey }) else { return }
+        var token: NSObjectProtocol?
+        token = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: about,
+                                                       queue: .main) { _ in
+            if let t = token { NotificationCenter.default.removeObserver(t) }
+            if let previous = previous, previous != NSRunningApplication.current { previous.activate(options: []) }
+        }
     }
 
     /// The standard folder picker. Deck6 activates only while it's open, then hands focus back.

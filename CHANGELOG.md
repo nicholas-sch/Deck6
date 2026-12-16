@@ -1,10 +1,16 @@
 # Changelog
 
-> **Status:** M1–M3 done; M4 under way. **Next up:** release workflow, README, then v1.0. See `docs/SPEC.md` §15. Dev aid: run `DECK6_TRACE=1 build/Deck6.app/Contents/MacOS/Deck6` to log scroll events and stack decisions to stderr.
+> **Status:** v1.0.0 released. **Later:** a second widget, shapes, a release workflow. See `docs/SPEC.md` §15. Dev aid: run `DECK6_TRACE=1 build/Deck6.app/Contents/MacOS/Deck6` to log scroll events and stack decisions to stderr.
 
-## [Unreleased]
+## [1.0.0] – 2026-12-16
 
-### M4: Polish (in progress)
+First release.
+
+### M4: Polish
+- Rounder corners: 46 pt, 38 pt at the smallest size.
+- About Deck6 in the menu, with a link to this page.
+- README with a demo GIF; the DMG opens with Deck6 beside an Applications shortcut.
+- A hidden Demo (hold ⌥ on Adjust) that plays a short tour for screen recordings.
 - Open at Login, on from the first launch (macOS shows its own one-time notice); a menu item turns it off.
 - Transparent images sit right on the desktop: the glass and the widget's shadow fade out as soon as one lands, and fade back while swiping. No square card shadow under them.
 - Folders above and below start smaller (55%), and so does the image waiting underneath (60%).

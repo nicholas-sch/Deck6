@@ -78,7 +78,7 @@ It has no Dock icon and no menu bar icon, never steals focus, and uses almost no
 
 ### 5.2 Look
 - `P0` **Apple's rounded-square shape** (the "squircle"): corners ease into the edges with continuous curvature, like app icons and widgets.
-- `P0` **Fixed corner radius: 36 pt at every size**, like Finder windows: resizing changes the sides, never how round the corners look. Not a user setting.
+- `P0` **Fixed corner radius: 46 pt at every size (38 pt at the smallest, 170)**, like Finder windows: resizing changes the sides, never how round the corners look. Not a user setting.
 - `P0` At rest, the image **fills the widget edge to edge**.
 - `P0` **Glass background**, visible only around the images during a scroll or an image change, and behind empty or placeholder states. It's the native macOS blur (nearly free on macOS), the HUD material at full strength (picked by eye from a side-by-side comparison), following Light/Dark mode. It turns solid when "Reduce transparency" is on.
 - `P0` **Soft shadow**, drawn by Deck6 (not the window server: its shadow can't be tuned and gets a hard rim in Dark mode), so the widget stands apart from busy wallpapers. Shaped like an active macOS window's shadow, a little lighter: dropped well below, so the top corners are nearly clear and it's heaviest under the middle. It moves with the widget (wiggle, pulse). The window has transparent padding for it (40 pt above, 56 pt at the sides, 80 pt below); the page dots sit in it. Clicks on the shadow itself don't reach the desktop.
