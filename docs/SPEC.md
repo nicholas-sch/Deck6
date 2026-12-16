@@ -47,7 +47,7 @@ It has no Dock icon and no menu bar icon, never steals focus, and uses almost no
 | **Page dots** | The small dots beside the widget that show which folder you're on |
 | **Shape** | The widget's aspect ratio: Square, Portrait, Landscape, Tall or Wide |
 | **Usable screen area** | The screen minus the menu bar and the Dock |
-| **Safe margin** | The 16 pt gap the widget always keeps from the edges of the usable screen area |
+| **Safe margin** | The 24 pt gap (the menu bar's height) the widget always keeps from the edges of the usable screen area |
 | **pt** | macOS screen points. On Retina screens, 1 pt = 2 pixels |
 
 ## 4. Platform
@@ -97,20 +97,25 @@ It has no Dock icon and no menu bar icon, never steals focus, and uses almost no
 - The menu shows the names only. The ratio is always locked, so nothing is ever stretched.
 - Changing shape keeps the **top-left corner** where it is and the **short side** the same length, then nudges the widget back inside the size limits and the safe area if needed.
 
-### 5.4 Size limits
+### 5.4 Sizes
 
-| | Rule | On a 13" MacBook Pro (1440 × 900, Dock visible) |
-|---|---|---|
-| **Default** | Square; short side ≈ 30% of the usable height | ≈ 240 × 240 pt |
-| **Minimum** | Short side ≥ 140 pt | 140 × 140 pt |
-| **Maximum** | Width ≤ 45% of the usable width **and** height ≤ 50% of the usable height | Square ≈ 405 × 405 pt · Wide ≈ 648 × 365 pt |
+`P0` Five fixed sizes, so widgets always match (also when more widgets arrive). The size is the short side:
 
-- `P0` Limits are worked out for each display, and again when the resolution or the Dock changes. If the widget no longer fits, it shrinks to fit.
+| Short side | |
+|---|---|
+| 170 pt | smallest |
+| 240 pt | default |
+| 300 pt | |
+| 364 pt | 2 × 170 + one margin, so two of the smallest line up with one of these |
+| 440 pt | only on displays where it fits (not a 13" MacBook with the Dock showing) |
+
+- `P0` A size is offered on a display only if it fits there: width ≤ 45% of the usable width **and** height ≤ 50% of the usable height. Worked out for each display, and again when the resolution or the Dock changes. If the widget no longer fits, it steps down to the largest size that does.
 
 ### 5.5 Position
 - `P0` First launch: top-left of the main display's usable area, inset by the safe margin (macOS puts desktop icons on the right).
-- `P0` **Safe margin: 16 pt.** The widget can never be dragged or resized past it. The margin also leaves room for the page dots.
-- `P1` **Magnetic margins:** let go within 24 pt of a margin and the widget glides onto it.
+- `P0` **Safe margin: 24 pt**, the height of the menu bar. The widget can never be dragged or resized past it. The margin also leaves room for the page dots.
+- `P0` **Magnetic margins:** let go within 24 pt of a margin and the widget glides onto it (onto a corner when near two). *(Moved up from `P1`.)*
+- Later, with more widgets: a widget let go near another lines up with its edge, one margin apart.
 - `P0` Position, size and display are remembered. If that display is missing at launch, the widget moves to the main display at the same relative position.
 
 ### 5.6 Adjust mode, moving
@@ -125,7 +130,7 @@ Moving and resizing happen only in **Adjust mode**, so a stray click or drag can
 - `P0` **Only in Adjust mode, and only the corners resize.** Drag any corner (not just the one with the handle), like a normal window: the opposite corner stays fixed and the shape stays locked. The edges never resize.
 - `P1` The diagonal resize cursor appears only after the pointer rests on a corner for a moment (~0.3 s), so it doesn't flicker when you just pass over. Dragging a corner resizes straight away, cursor or not.
 - `P0` The corner grab zone reaches slightly beyond the rounded corner, so it's easy to hit.
-- `P0` Stops at the size limits and the safe margin.
+- `P0` It **steps between the sizes while you drag**: as the pointer passes halfway to the next size, the widget glides to it. Only sizes that fit the size limits and the safe margin. On release it stays on that size and glides onto a margin if close. The wiggle pauses while resizing.
 - `P0` The image scales smoothly while you drag, then re-renders sharp at the new size when you let go.
 
 ## 6. Folders & images

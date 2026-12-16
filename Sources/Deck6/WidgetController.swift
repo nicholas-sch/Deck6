@@ -3,8 +3,14 @@ import AppKit
 /// Runs one widget: its window, folders, rotation timing and right-click menu.
 final class WidgetController: NSObject, NSMenuDelegate {
     static let maxFolders = 6
-    static let safeMargin: CGFloat = 16
-    static let minSide: CGFloat = 140
+    /// The gap the widget keeps from the usable screen edges: the menu bar's height (§5.5).
+    static let safeMargin: CGFloat = 24
+    /// Let go this close to a margin and the widget glides onto it (§5.5).
+    static let snapDistance: CGFloat = 24
+    /// The sizes (short side, pt), smallest first; 240 is the default. 364 = 2 × 170 + one margin,
+    /// so widgets can line up with each other later. A display offers only those that fit (§5.4).
+    static let sizes: [CGFloat] = [170, 240, 300, 364, 440]
+    static let defaultSize: CGFloat = 240
     /// Fixed at every size, like Finder windows: resizing changes the sides, never the corners (§5.2).
     static let cornerRadius: CGFloat = 36
     static let autoChangeDuration: CFTimeInterval = 0.8
@@ -41,8 +47,14 @@ final class WidgetController: NSObject, NSMenuDelegate {
     private var outsideClickMonitor: Any?
     /// While dragging: where the pointer holds the widget, from its bottom-left corner.
     private var dragGrab: CGPoint?
-    /// The backing scale the decoded images were made for (a display change may need sharper ones).
+    /// The backing scale and size the decoded images were made for (re-decode sharp when they change).
     private var decodedScale: CGFloat = 0
+    private var decodedSide: CGFloat = 0
+    /// While resizing: the corner that stays put (screen coordinates), and the size it's on.
+    private var resizeAnchor: CGPoint?
+    private var resizeSide: CGFloat = 0
+    /// While the widget glides to where it settles after a move or resize.
+    private var settling = false
     /// The open menu's arrow row, refreshed when it moves a folder.
     private weak var moveRow: MoveRowView?
     /// Reduce Motion: how far the current trackpad gesture has moved (it steps on release).
@@ -61,6 +73,7 @@ final class WidgetController: NSObject, NSMenuDelegate {
         view.onAdjustInput = { [weak self] in self?.restartAdjustTimeout() }
         view.onLongPress = { [weak self] in self?.beginAdjust() }
         view.onDrag = { [weak self] phase in self?.drag(phase) }
+        root.onResize = { [weak self] phase, corner in self?.resize(phase, corner) }
         root.onOutsideClick = { [weak self] in self?.endAdjust() }
     }
 
@@ -181,9 +194,8 @@ final class WidgetController: NSObject, NSMenuDelegate {
     private func placeWindow() -> Bool {
         let screen = screenForWidget()
         let usable = screen.visibleFrame
-        let maxSide = min(usable.width * 0.45, usable.height * 0.5)
-        var side = CGFloat(widget.size ?? Double((usable.height * 0.30).rounded()))
-        side = min(max(side, Self.minSide), maxSide).rounded()
+        // One of the sizes: the saved one, or the closest that fits this display.
+        let side = Self.nearestSize(to: CGFloat(widget.size ?? Double(Self.defaultSize)), fitting: Self.maxSide(on: screen))
 
         let m = Self.safeMargin
         let ox = min(max(CGFloat(widget.origin.x), m), max(m, usable.width - m - side))
@@ -192,10 +204,10 @@ final class WidgetController: NSObject, NSMenuDelegate {
 
         // The window adds transparent padding for the shadow; the page dots sit in it, on the right.
         let windowFrame = ShadowView.windowFrame(around: frame)
-        var dropped = false
-        if panel.frame.size != windowFrame.size { decoded.removeAll(); dropped = true }
         panel.setFrame(windowFrame, display: true)
-        if panel.backingScaleFactor != decodedScale {
+        var dropped = false
+        if side != decodedSide || panel.backingScaleFactor != decodedScale {
+            decodedSide = side
             decodedScale = panel.backingScaleFactor
             decoded.removeAll()
             dropped = true
@@ -207,6 +219,19 @@ final class WidgetController: NSObject, NSMenuDelegate {
         widget.size = Double(side)
         widget.origin = ConfigPoint(x: Double(ox), y: Double(oy))
         return dropped
+    }
+
+    /// The size limit on a display: width ≤ 45% and height ≤ 50% of its usable area (§5.4).
+    private static func maxSide(on screen: NSScreen) -> CGFloat {
+        let usable = screen.visibleFrame
+        return min(usable.width * 0.45, usable.height * 0.5)
+    }
+
+    /// The size closest to `side` among those up to `limit` (Small if none fits).
+    private static func nearestSize(to side: CGFloat, fitting limit: CGFloat) -> CGFloat {
+        let allowed = sizes.filter { $0 <= limit }
+        guard !allowed.isEmpty else { return sizes[0] }
+        return allowed.min(by: { abs($0 - side) < abs($1 - side) }) ?? sizes[0]
     }
 
     private func screenForWidget() -> NSScreen {
@@ -607,6 +632,7 @@ final class WidgetController: NSObject, NSMenuDelegate {
     private func endAdjust() {
         guard adjusting else { return }
         if dragGrab != nil { finishDrag() }
+        if let anchor = resizeAnchor { finishResize(anchor) }
         adjusting = false
         adjustTimeoutItem?.cancel()
         adjustTimeoutItem = nil
@@ -628,7 +654,7 @@ final class WidgetController: NSObject, NSMenuDelegate {
     // MARK: - Moving (§5.5, §5.6)
 
     private func drag(_ phase: WidgetView.DragPhase) {
-        guard adjusting else { return }
+        guard adjusting, !settling, resizeAnchor == nil else { return }
         let mouse = NSEvent.mouseLocation
         switch phase {
         case .began:
@@ -652,18 +678,131 @@ final class WidgetController: NSObject, NSMenuDelegate {
         }
     }
 
-    /// Remembers the new display and position, then re-fits to that display's size limits.
     private func finishDrag() {
         dragGrab = nil
         let frame = ShadowView.widgetRect(in: panel.frame)
-        let center = CGPoint(x: frame.midX, y: frame.midY)
-        let screen = NSScreen.screens.first(where: { $0.frame.contains(center) }) ?? panel.screen ?? screenForWidget()
-        let usable = screen.visibleFrame
-        widget.display = Self.displayID(screen)
-        widget.origin = ConfigPoint(x: Double(frame.minX - usable.minX), y: Double(usable.maxY - frame.maxY))
-        if placeWindow() { displayCurrent() }
-        syncConfig()
-        if adjusting { showHandle() }
+        let screen = screen(containing: CGPoint(x: frame.midX, y: frame.midY))
+        settle(to: magnetic(frame, in: safeArea(screen)), on: screen)
+    }
+
+    // MARK: - Resizing (§5.7)
+
+    private func resize(_ phase: WidgetView.DragPhase, _ corner: WidgetCorner) {
+        guard adjusting, !settling, dragGrab == nil else { return }
+        restartAdjustTimeout()
+        let left = corner == .topLeft || corner == .bottomLeft
+        let bottom = corner == .bottomLeft || corner == .bottomRight
+        switch phase {
+        case .began:
+            // The opposite corner stays fixed. The wiggle pauses while the size changes
+            // (it turns around the widget's center, which moves).
+            let f = ShadowView.widgetRect(in: panel.frame)
+            resizeAnchor = CGPoint(x: left ? f.maxX : f.minX, y: bottom ? f.maxY : f.minY)
+            resizeSide = f.width
+            root.pauseAdjust()
+        case .moved:
+            guard let a = resizeAnchor else { return }
+            // Steps between the sizes as the pointer passes halfway to the next one, with a quick
+            // glide; the opposite corner stays put. Only sizes that fit (limits, safe margin).
+            let mouse = NSEvent.mouseLocation
+            let wanted = (abs(mouse.x - a.x) + abs(mouse.y - a.y)) / 2
+            let side = Self.nearestSize(to: wanted, fitting: maxResize(from: a, left: left, bottom: bottom))
+            guard side != resizeSide else { return }
+            resizeSide = side
+            let frame = CGRect(x: left ? a.x - side : a.x, y: bottom ? a.y - side : a.y, width: side, height: side)
+            let target = ShadowView.windowFrame(around: frame)
+            if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+                panel.setFrame(target, display: true)
+            } else {
+                NSAnimationContext.runAnimationGroup { ctx in
+                    ctx.duration = 0.16
+                    ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                    self.panel.animator().setFrame(target, display: true)
+                }
+            }
+        case .ended:
+            if let a = resizeAnchor { finishResize(a) }
+        }
+    }
+
+    /// The largest side the widget can grow to from the fixed corner, toward the dragged one.
+    private func maxResize(from a: CGPoint, left: Bool, bottom: Bool) -> CGFloat {
+        let screen = panel.screen ?? screenForWidget()
+        let area = safeArea(screen)
+        let roomX = left ? a.x - area.minX : area.maxX - a.x
+        let roomY = bottom ? a.y - area.minY : area.maxY - a.y
+        return min(Self.sizes[Self.sizes.count - 1], Self.maxSide(on: screen), roomX, roomY)
+    }
+
+    /// On release: the size it's on (from the fixed corner), onto a margin if close.
+    private func finishResize(_ a: CGPoint) {
+        resizeAnchor = nil
+        let f = ShadowView.widgetRect(in: panel.frame)
+        let left = f.midX < a.x
+        let bottom = f.midY < a.y
+        let screen = panel.screen ?? screenForWidget()
+        let side = resizeSide
+        var frame = CGRect(x: left ? a.x - side : a.x, y: bottom ? a.y - side : a.y, width: side, height: side)
+        frame = magnetic(clamped(frame, in: safeArea(screen)), in: safeArea(screen))
+        settle(to: frame, on: screen)
+    }
+
+    // MARK: - Settling (§5.5)
+
+    private func screen(containing point: CGPoint) -> NSScreen {
+        NSScreen.screens.first(where: { $0.frame.contains(point) }) ?? panel.screen ?? screenForWidget()
+    }
+
+    /// The usable area minus the safe margin.
+    private func safeArea(_ screen: NSScreen) -> CGRect {
+        screen.visibleFrame.insetBy(dx: Self.safeMargin, dy: Self.safeMargin)
+    }
+
+    private func clamped(_ f: CGRect, in area: CGRect) -> CGRect {
+        var r = f
+        r.origin.x = min(max(f.minX, area.minX), max(area.minX, area.maxX - f.width))
+        r.origin.y = min(max(f.minY, area.minY), max(area.minY, area.maxY - f.height))
+        return r
+    }
+
+    /// Magnetic margins: within `snapDistance` of an edge of the safe area, the widget goes onto it.
+    private func magnetic(_ f: CGRect, in area: CGRect) -> CGRect {
+        var r = f
+        if f.minX - area.minX < Self.snapDistance { r.origin.x = area.minX }
+        else if area.maxX - f.maxX < Self.snapDistance { r.origin.x = area.maxX - f.width }
+        if f.minY - area.minY < Self.snapDistance { r.origin.y = area.minY }
+        else if area.maxY - f.maxY < Self.snapDistance { r.origin.y = area.maxY - f.height }
+        return r
+    }
+
+    /// Glides the widget to its final frame, then remembers the display, position and size,
+    /// re-decodes sharp at the new size and resumes the wiggle.
+    private func settle(to frame: CGRect, on screen: NSScreen) {
+        let finish = { [weak self] in
+            guard let self = self else { return }
+            self.settling = false
+            let usable = screen.visibleFrame
+            self.widget.display = Self.displayID(screen)
+            self.widget.size = Double(frame.width)
+            self.widget.origin = ConfigPoint(x: Double(frame.minX - usable.minX), y: Double(usable.maxY - frame.maxY))
+            if self.placeWindow() { self.displayCurrent() }
+            self.syncConfig()
+            if self.adjusting {
+                self.root.resumeAdjust()
+                self.showHandle()
+            }
+        }
+        let target = ShadowView.windowFrame(around: frame)
+        if target == panel.frame || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            finish()
+            return
+        }
+        settling = true
+        NSAnimationContext.runAnimationGroup({ ctx in
+            ctx.duration = 0.22
+            ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            self.panel.animator().setFrame(target, display: true)
+        }, completionHandler: finish)
     }
 
     /// The handle sits on the corner that faces the middle of the screen.

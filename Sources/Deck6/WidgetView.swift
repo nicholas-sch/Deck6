@@ -9,6 +9,9 @@ final class RootView: NSView {
     let handle = AdjustHandleView(frame: .zero)
     /// A click in the padding around the widget (it ends Adjust mode).
     var onOutsideClick: (() -> Void)?
+    /// Dragging a corner in Adjust mode resizes (§5.7).
+    var onResize: ((WidgetView.DragPhase, WidgetCorner) -> Void)?
+    private var resizingCorner: WidgetCorner?
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -41,11 +44,72 @@ final class RootView: NSView {
         // wiggle and pulse turn around the widget's center (see widgetCenter(in:)).
         widgetShadow.frame = bounds
         widgetShadow.cornerRadius = widget.cornerRadius
+        widgetShadow.needsLayout = true
         handle.frame = bounds
         handle.cornerRadius = widget.cornerRadius
+        handle.needsLayout = true
     }
 
-    override func mouseDown(with event: NSEvent) { onOutsideClick?() }
+    // MARK: Corners (§5.7)
+
+    /// The corner grab zones, in Adjust mode only: each reaches a little past the rounded corner,
+    /// so it's easy to hit, and in over the corner's curve.
+    private func corner(at p: NSPoint) -> WidgetCorner? {
+        guard widget.isAdjusting else { return nil }
+        let w = widget.frame
+        let outside: CGFloat = 14, inside: CGFloat = 34
+        for c in [WidgetCorner.topLeft, .topRight, .bottomLeft, .bottomRight] {
+            let left = c == .topLeft || c == .bottomLeft
+            let bottom = c == .bottomLeft || c == .bottomRight
+            let dx = left ? p.x - w.minX : w.maxX - p.x   // inward is positive
+            let dy = bottom ? p.y - w.minY : w.maxY - p.y
+            if dx >= -outside, dx <= inside, dy >= -outside, dy <= inside { return c }
+        }
+        return nil
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        if resizingCorner != nil || corner(at: convert(point, from: superview)) != nil { return self }
+        return super.hitTest(point)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        if let c = corner(at: convert(event.locationInWindow, from: nil)) {
+            resizingCorner = c
+            onResize?(.began, c)
+        } else {
+            onOutsideClick?()
+        }
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        if let c = resizingCorner { onResize?(.moved, c) }
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        if let c = resizingCorner {
+            resizingCorner = nil
+            onResize?(.ended, c)
+        }
+    }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    /// Stops the shrink and wiggle while the size changes; `resumeAdjust` starts them again.
+    func pauseAdjust() {
+        for view in [widgetShadow, widget, handle] as [NSView] {
+            view.layer?.removeAnimation(forKey: "wiggle")
+            view.layer?.removeAnimation(forKey: "adjust")
+        }
+    }
+
+    func resumeAdjust() {
+        guard widget.isAdjusting else { return }
+        let start = CACurrentMediaTime()
+        for view in [widgetShadow, widget, handle] as [NSView] {
+            if let layer = view.layer { AdjustAnimation.apply(true, to: layer, center: widgetCenter(in: view), start: start) }
+        }
+    }
 
     /// The widget's center in a subview's coordinates (the widget's own, or a window-sized layer's).
     private func widgetCenter(in view: NSView) -> CGPoint {
