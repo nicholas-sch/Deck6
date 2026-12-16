@@ -6,7 +6,6 @@
 
 <p align="center">
   A deck of pictures for your Mac.<br>
-  Images from up to six folders, changing on their own.<br>
   Light, native, offline.
 </p>
 
