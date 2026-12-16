@@ -278,7 +278,6 @@ Add Folder…
 Remove “Inspo”                      ← hold ⌥: Remove All Folders
 ──────────────────────────
 Adjust
-✓ Open at Login
 About
 Quit Deck6
 ```
@@ -293,9 +292,10 @@ Quit Deck6
 | Remove "…" | Removes the folder from the widget (files untouched). No confirmation. | `P0` |
 | Remove All Folders | Hidden: holding ⌥ (Option) turns Remove "…" into it. Removes every folder (files untouched): back to the first-launch state. No confirmation. Only with 2+ folders | `P0` |
 | Shape ▸ | Square, Portrait, Landscape, Tall, Wide | Later |
-| Open at Login | Starts Deck6 when you log in. On from the first launch (macOS shows a one-time "Login Item Added" notice; apps can't skip it) | `P1` |
 | About | Standard macOS About window: icon, version, GitHub link | `P1` |
 | Quit Deck6 | Quits completely | `P0` |
+
+Open at Login has no menu item: Deck6 registers itself on the first launch (macOS shows a one-time "Login Item Added" notice), like a system app. To stop it, remove it in System Settings → General → Login Items, or delete the app.
 
 - No **Next Image** item: swipes and Shift + wheel cover it.
 - Items that don't apply are **hidden** (no folder items on an empty widget), except the Move arrows, which are greyed out at the ends.

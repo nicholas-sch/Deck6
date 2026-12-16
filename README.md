@@ -16,17 +16,20 @@
 </p>
 
 <p align="center">
+  First open: <b>right-click Deck6 → Open</b><br>
+  <sub>Double-clicking only shows a warning</sub>
+</p>
+
+<p align="center">
   <img src="docs/images/demo.gif" width="560" alt="Deck6 on the desktop: swiping between folders and images, then moving and resizing the widget">
 </p>
 
 ## Install
 
-1. Open `Deck6.dmg` → drag **Deck6** into **Applications** and open it.
-2. Deck6 isn't from the App Store, so macOS asks once before opening it:
-   - **macOS 13 or 14:** right-click Deck6, choose **Open**, then **Open** again.
+1. Open `Deck6.dmg` → drag **Deck6** into **Applications**.
+2. In Applications, **right-click Deck6 → Open**, then **Open** again. Deck6 isn't from the App Store, so macOS asks once.
+   - **macOS 15 or later:** if there's no Open button, go to **System Settings → Privacy & Security**, scroll down and click **Open Anyway** next to Deck6.
    - **macOS 15 or later:** open **System Settings → Privacy & Security**, scroll down and click **Open Anyway** next to Deck6.
-
-Deck6 starts at login.
 
 ## How to use
 

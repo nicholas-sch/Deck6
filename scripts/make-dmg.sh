@@ -1,7 +1,7 @@
 #!/bin/bash
 # Packages build/Deck6.app into build/Deck6-<version>.dmg: Deck6 on the left, an Applications
-# shortcut on the right, big icons. Also copies it to build/Deck6.dmg (the release asset name,
-# so the README's "latest" download link never changes).
+# shortcut on the right, big icons, on Resources/dmg-background.png (arrow, first-open hint).
+# Also copies it to build/Deck6.dmg (the release asset name, so the README's "latest" download link never changes).
 # Run scripts/build-app.sh --universal first.
 # Laying out the window drives Finder with AppleScript; macOS may ask once to let Terminal
 # control Finder (on the build machine only). If that's refused, the DMG is still built, unarranged.
@@ -24,6 +24,8 @@ trap cleanup EXIT
 
 cp -R "$APP" "$STAGE/"
 ln -s /Applications "$STAGE/Applications"
+mkdir "$STAGE/.background"
+cp Resources/dmg-background.png "$STAGE/.background/background.png"
 rm -f "$DMG" "$RW"
 hdiutil create -volname "Deck6" -srcfolder "$STAGE" -ov -format UDRW "$RW" >/dev/null
 
@@ -41,6 +43,7 @@ tell application "Finder"
         set arrangement of opts to not arranged
         set icon size of opts to 128
         set text size of opts to 13
+        set background picture of opts to file ".background:background.png"
         set position of item "Deck6.app" of container window to {140, 160}
         set position of item "Applications" of container window to {400, 160}
         update without registering applications

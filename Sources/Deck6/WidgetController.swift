@@ -1,5 +1,4 @@
 import AppKit
-import ServiceManagement
 
 /// Runs one widget: its window, folders, rotation timing and right-click menu.
 final class WidgetController: NSObject, NSMenuDelegate {
@@ -710,9 +709,6 @@ final class WidgetController: NSObject, NSMenuDelegate {
         demo.keyEquivalentModifierMask = .option
         demo.isAlternate = true
         menu.addItem(demo)
-        let login = item("Open at Login", #selector(toggleOpenAtLogin))
-        login.state = SMAppService.mainApp.status == .enabled ? .on : .off
-        menu.addItem(login)
         menu.addItem(item("About", #selector(showAbout)))
         menu.addItem(item("Quit Deck6", #selector(quit)))
         return menu
@@ -1286,27 +1282,6 @@ final class WidgetController: NSObject, NSMenuDelegate {
         persist(folder)
         displayCurrent()
         scheduleTimer()
-    }
-
-    /// Starts Deck6 when you log in (`SMAppService`, no permission needed). macOS keeps the real
-    /// setting (you can also change it in System Settings › Login Items); the config mirrors it.
-    @objc private func toggleOpenAtLogin() {
-        let service = SMAppService.mainApp
-        do {
-            if service.status == .enabled {
-                try service.unregister()
-            } else {
-                try service.register()
-            }
-        } catch {
-            NSLog("Deck6: Open at Login failed: %@", error.localizedDescription)
-        }
-        // Turned off in System Settings before: macOS needs the switch flipped there.
-        if service.status == .requiresApproval {
-            SMAppService.openSystemSettingsLoginItems()
-        }
-        let on = service.status == .enabled
-        store.update { $0.openAtLogin = on }
     }
 
     @objc private func quit() {
