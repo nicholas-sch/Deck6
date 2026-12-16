@@ -59,13 +59,16 @@ extension FolderConfig {
 struct WidgetConfig: Codable {
     var display: String?
     var origin: ConfigPoint
+    /// The same position as fractions (0…1) of the room the widget can move in on its display,
+    /// so it lands in the same place on another display while its own is missing (§5.5).
+    var relative: ConfigPoint?
     var size: Double?
     var shape: String
     var currentFolder: Int
     var folders: [FolderConfig]
 
     static func makeDefault() -> WidgetConfig {
-        WidgetConfig(display: nil, origin: ConfigPoint(x: 16, y: 16), size: nil,
+        WidgetConfig(display: nil, origin: ConfigPoint(x: 24, y: 24), relative: nil, size: nil,
                      shape: "square", currentFolder: 0, folders: [])
     }
 }
@@ -74,7 +77,8 @@ extension WidgetConfig {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         display = try? c.decodeIfPresent(String.self, forKey: .display)
-        origin = (try? c.decodeIfPresent(ConfigPoint.self, forKey: .origin)) ?? ConfigPoint(x: 16, y: 16)
+        origin = (try? c.decodeIfPresent(ConfigPoint.self, forKey: .origin)) ?? ConfigPoint(x: 24, y: 24)
+        relative = try? c.decodeIfPresent(ConfigPoint.self, forKey: .relative)
         size = try? c.decodeIfPresent(Double.self, forKey: .size)
         shape = (try? c.decodeIfPresent(String.self, forKey: .shape)) ?? "square"
         currentFolder = (try? c.decodeIfPresent(Int.self, forKey: .currentFolder)) ?? 0

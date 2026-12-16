@@ -116,7 +116,7 @@ It has no Dock icon and no menu bar icon, never steals focus, and uses almost no
 - `P0` **Safe margin: 24 pt**, the height of the menu bar. The widget can never be dragged or resized past it. The margin also leaves room for the page dots.
 - `P0` **Magnetic margins:** let go within 24 pt of a margin and the widget glides onto it (onto a corner when near two). *(Moved up from `P1`.)*
 - Later, with more widgets: a widget let go near another lines up with its edge, one margin apart.
-- `P0` Position, size and display are remembered. If that display is missing at launch, the widget moves to the main display at the same relative position.
+- `P0` Position, size and display are remembered. The display is the widget's **home**: if it's missing (at launch or when unplugged), the widget stands in on the main display at the same relative position, and goes back to its exact spot when the home display returns. Only moving or resizing the widget yourself changes its home. (Saved as `display`, `origin` and `relative` in `config.json`.)
 
 ### 5.6 Adjust mode, moving
 Moving and resizing happen only in **Adjust mode**, so a stray click or drag can never move the widget.
@@ -215,7 +215,7 @@ All `P0`.
   - Touching a moving stack grabs it after only a few points of movement, right where it is (position and size), in the direction you move, so flicks follow each other without waiting and switching between up/down and sideways works.
   - **Rapid sideways flicks** can outrun decoding: the stack then holds (shrunk, as mid-swipe) until the next image is ready, up to ~0.5 s, and carries on, instead of bouncing back.
   - **Never shows an empty card:** a folder whose image isn't decoded yet resists like the end of a list (a quarter of the movement, at most ~10% of a step) and a landing or wheel step toward it becomes a small bounce. It lets go as soon as the image is ready. Images move with their cards, so the picture on screen never switches mid-scroll.
-- `P0` **Mouse wheel:** every notch plays exactly like a flick: one folder further than where the stack is heading, landing in ~0.22 s. A notch during a slide carries on from there at once; nothing queues, so it stops when the wheel stops (at most two folders ahead). **Fast spins** (notches less than ~0.2 s apart, the same for both directions) change folders and images at once, without animation, since no animation could keep up; a neighbor that isn't decoded yet skips that notch. Shift + wheel slides the image with a gentler start (~0.3 s) than a trackpad flick, so it visibly slides rather than vanishing.
+- `P0` **Mouse wheel:** every notch plays exactly like a flick: one folder further than where the stack is heading, landing in ~0.22 s. A notch during a slide carries on from there at once; nothing queues, so it stops when the wheel stops (at most two folders ahead). **Fast spins** (notches less than ~0.2 s apart, the same for both directions) change folders and images at once, without animation, since no animation could keep up. Once spinning, it stays instant until the wheel pauses (~0.35 s), so no animation flashes in between. No notch is skipped: if an image isn't decoded yet, the shown picture stays until it is. Shift + wheel slides the image with a gentler start (~0.3 s) than a trackpad flick, so it visibly slides rather than vanishing.
 - `P0` **Wraps around:** after the last folder comes the first, like the iPhone stack.
 - `P0` With only one folder, vertical scrolling does nothing and no dots appear.
 

@@ -120,6 +120,8 @@ final class StackView: NSView {
     static let wheelSpeed: CGFloat = 20
     /// Wheel notches closer together than this are a fast spin: each changes at once, no animation.
     static let fastNotch: CFTimeInterval = 0.2
+    /// Once spinning fast, notches stay instant until a pause this long (no animation flashes).
+    static let fastPause: CFTimeInterval = 0.35
     /// How long a sideways step waits for its image to finish decoding before giving up.
     static let decodeWait: TimeInterval = 0.5
     // Landing on release (§7.2): any flick moves one card, like the iPhone stack.
@@ -140,6 +142,16 @@ final class StackView: NSView {
     private var pendingRoll = 0
     private var waitToken = 0
     private var lastNotch: CFTimeInterval = 0
+    private var spinning = false
+
+    /// True if this wheel notch belongs to a fast spin.
+    private func fastNotchNow() -> Bool {
+        let now = CACurrentMediaTime()
+        let gap = now - lastNotch
+        lastNotch = now
+        spinning = gap < (spinning ? Self.fastPause : Self.fastNotch)
+        return spinning
+    }
     /// Shift + wheel lands with a gentler start than a flick, so the image visibly slides.
     private static let wheelSlide = CAMediaTimingFunction(controlPoints: 0.3, 0.1, 0.25, 1)
     private var gestureTravel: CGFloat = 0
@@ -582,9 +594,7 @@ final class StackView: NSView {
             }
             return
         }
-        let now = CACurrentMediaTime()
-        let fast = now - lastNotch < Self.fastNotch
-        lastNotch = now
+        let fast = fastNotchNow()
         if fast { jumpFolder(direction); return }
         guard beginVertical() else { return }
         endVertical(velocity: CGFloat(direction) * Self.wheelSpeed * spacing, average: 0)
@@ -596,9 +606,10 @@ final class StackView: NSView {
     private func jumpFolder(_ direction: Int) {
         guard mode == .rest || mode == .animatingVertical else { return }
         let target = folder((mode == .animatingVertical ? heading : 0) + direction)
-        guard dataSource?.stackFolderHasImage(target) != true || dataSource?.stackImage(folder: target) != nil else { return }
-        let image = dataSource?.stackImage(folder: target)
-        showRest(image)
+        // Never skip a notch: if the folder's image isn't decoded yet, the shown picture stays
+        // until it is (the controller swaps it in), so the wheel never waits for decoding.
+        let ready = dataSource?.stackFolderHasImage(target) == true ? dataSource?.stackImage(folder: target) : nil
+        showRest(ready ?? cards[1].contents)
         centerFolder = target
         delegate?.stackFolderProgress(CGFloat(target))
         delegate?.stackSettled(onFolder: target)
@@ -781,9 +792,7 @@ final class StackView: NSView {
     /// One Shift + wheel notch: plays like a sideways flick, the same way as folder notches.
     func stepImageByWheel(_ direction: Int) {
         let fromRest = mode == .rest
-        let now = CACurrentMediaTime()
-        let fast = now - lastNotch < Self.fastNotch
-        lastNotch = now
+        let fast = fastNotchNow()
         if fast { jumpImage(direction); return }
         guard dataSource?.stackCanStep(direction) == true, beginHorizontal() else { return }
         if fromRest {
@@ -798,17 +807,20 @@ final class StackView: NSView {
     /// An image still landing is committed first; a neighbor that isn't decoded skips the notch.
     private func jumpImage(_ direction: Int) {
         guard mode == .rest || (mode == .animatingHorizontal && interruptible) else { return }
-        var image: CGImage?
+        var image = cards[1].contents
         if mode == .animatingHorizontal, heading != 0 {
+            // Commit the step that was landing first.
             let d = heading > 0 ? 1 : -1
-            image = d > 0 ? cards[2].contents : cards[0].contents
-            if image != nil { delegate?.stackImageChanged(d) }
-        } else if dataSource?.stackCanStep(direction) == true, let next = dataSource?.stackNeighborImage(direction) {
-            delegate?.stackImageChanged(direction)
-            image = next
+            if let landing = d > 0 ? cards[2].contents : cards[0].contents { image = landing }
+            delegate?.stackImageChanged(d)
         }
-        guard let shown = image else { return }
-        showRest(shown)
+        // Then this notch's step. Not decoded yet: the shown picture stays until it is.
+        if dataSource?.stackCanStep(direction) == true {
+            let next = dataSource?.stackNeighborImage(direction)
+            delegate?.stackImageChanged(direction)
+            image = next ?? image
+        }
+        showRest(image)
         delegate?.stackInteraction(false)
     }
 

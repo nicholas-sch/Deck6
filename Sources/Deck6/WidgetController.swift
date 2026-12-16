@@ -93,6 +93,7 @@ final class WidgetController: NSObject, NSMenuDelegate {
         currentIndex = folders.isEmpty ? 0 : min(max(widget.currentFolder, 0), folders.count - 1)
 
         placeWindow()
+        syncConfig()   // saves the relative position for configs from before it existed
         observeSystem()
         catchUp()
         showWhenOnDesktop()
@@ -189,21 +190,32 @@ final class WidgetController: NSObject, NSMenuDelegate {
 
     /// Places the window from the config. Returns true if the decoded images were dropped
     /// (new size or new backing scale), so the caller shows the current image again.
+    ///
+    /// The widget's own ("home") display is kept while it's missing: the widget stands in on the
+    /// main display at the same relative position, and goes back when the home display returns.
+    /// Only moving the widget yourself changes its home (§5.5).
     @discardableResult
     private func placeWindow() -> Bool {
-        let screen = screenForWidget()
+        let home = homeScreen()
+        let screen = home ?? NSScreen.main ?? NSScreen.screens[0]
         let usable = screen.visibleFrame
+        let area = safeArea(screen)
         // One of the sizes: the saved one, or the closest that fits this display.
         let side = Self.nearestSize(to: CGFloat(widget.size ?? Double(Self.defaultSize)), fitting: Self.maxSide(on: screen))
 
-        let m = Self.safeMargin
-        let ox = min(max(CGFloat(widget.origin.x), m), max(m, usable.width - m - side))
-        let oy = min(max(CGFloat(widget.origin.y), m), max(m, usable.height - m - side))
-        let frame = NSRect(x: usable.minX + ox, y: usable.maxY - oy - side, width: side, height: side)
+        var frame: CGRect
+        if home == nil, widget.display != nil, let rel = widget.relative {
+            frame = CGRect(x: area.minX + CGFloat(rel.x) * max(0, area.width - side),
+                           y: area.maxY - side - CGFloat(rel.y) * max(0, area.height - side),
+                           width: side, height: side)
+        } else {
+            frame = CGRect(x: usable.minX + CGFloat(widget.origin.x), y: usable.maxY - CGFloat(widget.origin.y) - side,
+                           width: side, height: side)
+        }
+        frame = clamped(frame, in: area).integral
 
         // The window adds transparent padding for the shadow; the page dots sit in it, on the right.
-        let windowFrame = ShadowView.windowFrame(around: frame)
-        panel.setFrame(windowFrame, display: true)
+        panel.setFrame(ShadowView.windowFrame(around: frame), display: true)
         var dropped = false
         if side != decodedSide || panel.backingScaleFactor != decodedScale {
             decodedSide = side
@@ -214,10 +226,30 @@ final class WidgetController: NSObject, NSMenuDelegate {
         view.cornerRadius = Self.cornerRadius
         root.layoutSubtreeIfNeeded()
 
-        widget.display = Self.displayID(screen)
-        widget.size = Double(side)
-        widget.origin = ConfigPoint(x: Double(ox), y: Double(oy))
+        // Remember the placement only on the home display (or when there's no home yet), so a
+        // stand-in placement never overwrites it.
+        if home != nil || widget.display == nil {
+            remember(frame, on: screen)
+        }
         return dropped
+    }
+
+    /// Saves a frame as the widget's display, position (absolute and relative) and size.
+    private func remember(_ frame: CGRect, on screen: NSScreen) {
+        let usable = screen.visibleFrame
+        let area = safeArea(screen)
+        widget.display = Self.displayID(screen)
+        widget.size = Double(frame.width)
+        widget.origin = ConfigPoint(x: Double(frame.minX - usable.minX), y: Double(usable.maxY - frame.maxY))
+        let roomX = area.width - frame.width, roomY = area.height - frame.height
+        widget.relative = ConfigPoint(x: roomX > 0 ? Double((frame.minX - area.minX) / roomX) : 0,
+                                      y: roomY > 0 ? Double((area.maxY - frame.maxY) / roomY) : 0)
+    }
+
+    /// The widget's own display, if it's connected.
+    private func homeScreen() -> NSScreen? {
+        guard let id = widget.display else { return nil }
+        return NSScreen.screens.first(where: { Self.displayID($0) == id })
     }
 
     /// The size limit on a display: width ≤ 45% and height ≤ 56% of its usable area (§5.4).
@@ -254,10 +286,7 @@ final class WidgetController: NSObject, NSMenuDelegate {
     }
 
     private func screenForWidget() -> NSScreen {
-        if let id = widget.display, let match = NSScreen.screens.first(where: { Self.displayID($0) == id }) {
-            return match
-        }
-        return NSScreen.main ?? NSScreen.screens[0]
+        homeScreen() ?? NSScreen.main ?? NSScreen.screens[0]
     }
 
     private static func displayID(_ screen: NSScreen) -> String? {
@@ -790,10 +819,8 @@ final class WidgetController: NSObject, NSMenuDelegate {
         let finish = { [weak self] in
             guard let self = self else { return }
             self.settling = false
-            let usable = screen.visibleFrame
-            self.widget.display = Self.displayID(screen)
-            self.widget.size = Double(frame.width)
-            self.widget.origin = ConfigPoint(x: Double(frame.minX - usable.minX), y: Double(usable.maxY - frame.maxY))
+            // Moving or resizing it yourself makes this display its home.
+            self.remember(frame, on: screen)
             if self.placeWindow() { self.displayCurrent() }
             self.syncConfig()
             if self.adjusting {
