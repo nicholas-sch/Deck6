@@ -6,7 +6,7 @@
 
 <p align="center">
   A deck of pictures for your Mac.<br>
-  Up to six folders, changing on their own.<br>
+  Images from up to six folders, changing on their own.<br>
   Light, native, offline.
 </p>
 
@@ -21,6 +21,8 @@
   Applications → <b><u>right-click</u></b> → Open<br>
   <sub>Double-clicking only shows a warning</sub>
 </p>
+
+<br>
 
 <p align="center">
   <a href="https://github.com/nicholas-sch/Deck6/releases/latest/download/Deck6.dmg"><b>Download Deck6</b></a><br>
