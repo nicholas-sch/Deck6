@@ -50,9 +50,8 @@ final class WidgetController: NSObject, NSMenuDelegate {
     /// The backing scale and size the decoded images were made for (re-decode sharp when they change).
     private var decodedScale: CGFloat = 0
     private var decodedSide: CGFloat = 0
-    /// While resizing: the corner that stays put (screen coordinates), and the size it's on.
+    /// While resizing: the corner that stays put (screen coordinates).
     private var resizeAnchor: CGPoint?
-    private var resizeSide: CGFloat = 0
     /// While the widget glides to where it settles after a move or resize.
     private var settling = false
     /// The open menu's arrow row, refreshed when it moves a folder.
@@ -221,10 +220,30 @@ final class WidgetController: NSObject, NSMenuDelegate {
         return dropped
     }
 
-    /// The size limit on a display: width ≤ 45% and height ≤ 50% of its usable area (§5.4).
+    /// The size limit on a display: width ≤ 45% and height ≤ 56% of its usable area (§5.4).
+    /// (56% lets the largest size fit a 13" MacBook with the Dock showing.)
     private static func maxSide(on screen: NSScreen) -> CGFloat {
         let usable = screen.visibleFrame
-        return min(usable.width * 0.45, usable.height * 0.5)
+        return min(usable.width * 0.45, usable.height * 0.56)
+    }
+
+    /// Magnetic sizes while resizing: near a size the widget barely moves (6% of the pointer's
+    /// movement), so it sticks; in between it follows the pointer (faster,
+    /// to catch up). Continuous, so it never jumps. `sizes` are those that fit, smallest first.
+    private static func magnetized(_ wanted: CGFloat, sizes: [CGFloat]) -> CGFloat {
+        guard let first = sizes.first, let last = sizes.last else { return wanted }
+        if wanted <= first { return first }
+        if wanted >= last { return last }
+        let k: CGFloat = 0.06
+        for i in 0..<(sizes.count - 1) where wanted <= sizes[i + 1] {
+            let a = sizes[i], g = sizes[i + 1] - a
+            let r = min(24, g / 2.6)
+            let d = wanted - a
+            if d <= r { return a + d * k }
+            if d >= g - r { return a + g - (g - d) * k }
+            return a + k * r + (d - r) * (g - 2 * k * r) / (g - 2 * r)
+        }
+        return last
     }
 
     /// The size closest to `side` among those up to `limit` (Small if none fits).
@@ -698,28 +717,18 @@ final class WidgetController: NSObject, NSMenuDelegate {
             // (it turns around the widget's center, which moves).
             let f = ShadowView.widgetRect(in: panel.frame)
             resizeAnchor = CGPoint(x: left ? f.maxX : f.minX, y: bottom ? f.maxY : f.minY)
-            resizeSide = f.width
             root.pauseAdjust()
         case .moved:
             guard let a = resizeAnchor else { return }
-            // Steps between the sizes as the pointer passes halfway to the next one, with a quick
-            // glide; the opposite corner stays put. Only sizes that fit (limits, safe margin).
+            // Follows the pointer, sticking magnetically near each size; the opposite corner stays
+            // put. Only sizes that fit (size limits, safe margin).
             let mouse = NSEvent.mouseLocation
             let wanted = (abs(mouse.x - a.x) + abs(mouse.y - a.y)) / 2
-            let side = Self.nearestSize(to: wanted, fitting: maxResize(from: a, left: left, bottom: bottom))
-            guard side != resizeSide else { return }
-            resizeSide = side
+            let limit = maxResize(from: a, left: left, bottom: bottom)
+            let fitting = Self.sizes.filter { $0 <= limit }
+            let side = Self.magnetized(wanted, sizes: fitting.isEmpty ? [Self.sizes[0]] : fitting)
             let frame = CGRect(x: left ? a.x - side : a.x, y: bottom ? a.y - side : a.y, width: side, height: side)
-            let target = ShadowView.windowFrame(around: frame)
-            if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-                panel.setFrame(target, display: true)
-            } else {
-                NSAnimationContext.runAnimationGroup { ctx in
-                    ctx.duration = 0.16
-                    ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
-                    self.panel.animator().setFrame(target, display: true)
-                }
-            }
+            panel.setFrame(ShadowView.windowFrame(around: frame), display: true)
         case .ended:
             if let a = resizeAnchor { finishResize(a) }
         }
@@ -741,7 +750,7 @@ final class WidgetController: NSObject, NSMenuDelegate {
         let left = f.midX < a.x
         let bottom = f.midY < a.y
         let screen = panel.screen ?? screenForWidget()
-        let side = resizeSide
+        let side = Self.nearestSize(to: f.width, fitting: max(Self.sizes[0], maxResize(from: a, left: left, bottom: bottom)))
         var frame = CGRect(x: left ? a.x - side : a.x, y: bottom ? a.y - side : a.y, width: side, height: side)
         frame = magnetic(clamped(frame, in: safeArea(screen)), in: safeArea(screen))
         settle(to: frame, on: screen)
@@ -1046,6 +1055,11 @@ extension WidgetController: ScrollInputDelegate {
         } else {
             view.stack.endHorizontal(velocity: velocity, average: average)
         }
+    }
+
+    func scrollCatchAxis() -> ScrollAxis? {
+        guard !menuOpen, !adjusting, !reduceMotion else { return nil }
+        return view.stack.catchableAxis
     }
 
     func scrollStep(_ axis: ScrollAxis, direction: Int) {

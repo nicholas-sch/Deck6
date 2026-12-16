@@ -22,6 +22,9 @@ protocol ScrollInputDelegate: AnyObject {
     func scrollEnded(_ axis: ScrollAxis, velocity: CGFloat, average: CGFloat)
     /// One mouse-wheel notch: +1 next, −1 previous.
     func scrollStep(_ axis: ScrollAxis, direction: Int)
+    /// The axis of an animation that a new gesture should grab at once (no start threshold),
+    /// like touching a moving iPhone stack; nil when nothing is moving.
+    func scrollCatchAxis() -> ScrollAxis?
 }
 
 /// Turns raw scroll events into folder and image gestures (§7.1, Appendix A › Input).
@@ -30,8 +33,8 @@ protocol ScrollInputDelegate: AnyObject {
 /// so nothing hovers after you let go.
 /// Mouse wheel: every notch is one step; the stack queues them.
 final class ScrollInterpreter {
-    static let verticalGain: CGFloat = 1.5
-    static let horizontalGain: CGFloat = 2.0
+    static let verticalGain: CGFloat = 2.0
+    static let horizontalGain: CGFloat = 2.4
     /// Finger speed is measured over this last stretch of the gesture.
     static let velocityWindow: TimeInterval = 0.08
 
@@ -45,6 +48,8 @@ final class ScrollInterpreter {
     private var gestureTotal: CGFloat = 0
     /// Movement before a gesture counts, so a tiny flick does nothing at all.
     static let startThreshold: CGFloat = 14
+    /// …and while the stack is still moving.
+    static let catchThreshold: CGFloat = 4
 
     func handle(_ event: NSEvent) {
         trace("ev precise=\(event.hasPreciseScrollingDeltas) phase=\(event.phase.rawValue) mom=\(event.momentumPhase.rawValue) dx=\(event.scrollingDeltaX) dy=\(event.scrollingDeltaY) t=\(String(format: "%.3f", event.timestamp))")
@@ -84,7 +89,10 @@ final class ScrollInterpreter {
         guard let axis = axis else {
             pending.x += dx
             pending.y += dy
-            guard max(abs(pending.x), abs(pending.y)) >= Self.startThreshold else { return }
+            // A moving stack is grabbed almost at once (rapid flicks follow each other), but still
+            // by the direction you move, so switching between up/down and sideways works.
+            let threshold = delegate?.scrollCatchAxis() != nil ? Self.catchThreshold : Self.startThreshold
+            guard max(abs(pending.x), abs(pending.y)) >= threshold else { return }
             let locked: ScrollAxis = abs(pending.x) > abs(pending.y) ? .horizontal : .vertical
             self.axis = locked
             if delegate?.scrollBegan(locked) == true {
@@ -114,10 +122,11 @@ final class ScrollInterpreter {
         samples.removeAll { time - $0.time > Self.velocityWindow * 2 }
     }
 
-    /// Points per second over the last stretch; 0 if the fingers had come to rest.
+    /// Points per second over the last stretch; 0 if the fingers had come to rest. A very short
+    /// flick may have a single movement in that stretch: it still counts.
     private func releaseVelocity(at time: TimeInterval) -> CGFloat {
         let recent = samples.filter { time - $0.time <= Self.velocityWindow }
-        guard let first = recent.first, recent.count >= 2 else { return 0 }
+        guard let first = recent.first else { return 0 }
         let span = max(time - first.time, 1.0 / 60)
         return recent.reduce(0) { $0 + $1.delta } / CGFloat(span)
     }

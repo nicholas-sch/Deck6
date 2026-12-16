@@ -75,6 +75,22 @@ private final class Card {
         shadow.removeAllAnimations()
         image.removeAllAnimations()
     }
+
+    /// Stops wherever it is on screen right now (set inside a no-animation transaction).
+    func freeze() {
+        for l in [shadow, image] {
+            if let p = l.presentation() {
+                l.bounds = p.bounds
+                l.position = p.position
+            }
+        }
+        if let p = image.presentation() { image.cornerRadius = p.cornerRadius }
+        if let p = shadow.presentation() {
+            shadow.shadowPath = p.shadowPath
+            shadow.shadowOpacity = p.shadowOpacity
+        }
+        removeAnimations()
+    }
 }
 
 /// The widget's images: the folder stack (§7.4) and the image change (§7.3).
@@ -100,12 +116,14 @@ final class StackView: NSView {
     static let topScale: CGFloat = 0.86        // the image that moves
     static let underScale: CGFloat = 0.70      // the image waiting underneath
     static let columnSpacing: CGFloat = 0.92   // center-to-center distance between folders, × height
-    static let maxQueuedSteps = 1              // mouse-wheel notches waiting to play (so it never runs ahead)
-    // Landing on release (§7.2): finger speed in cards per second decides how far it goes.
-    static let flickSpeed: CGFloat = 2.0       // slower than this: settle on the nearest card
-    static let flickLength: CGFloat = 1.6      // a gesture shorter than this (in cards) is a flick: one card
-    static let rollBoost: CGFloat = 2.5        // release this much faster than the gesture's average = "sent rolling"
-    static let rollSpeed: CGFloat = 10         // …and at least this fast (cards/s): one extra card
+    /// A wheel notch plays as a flick this fast (cards/s): a landing of about 0.22 s.
+    static let wheelSpeed: CGFloat = 20
+    /// Wheel notches closer together than this are a fast spin: each changes at once, no animation.
+    static let fastNotch: CFTimeInterval = 0.2
+    /// How long a sideways step waits for its image to finish decoding before giving up.
+    static let decodeWait: TimeInterval = 0.5
+    // Landing on release (§7.2): any flick moves one card, like the iPhone stack.
+    static let flickSpeed: CGFloat = 0.6       // slower than this (cards/s): settle on the nearest card
 
     private enum Mode { case rest, trackingVertical, trackingHorizontal, animatingVertical, animatingHorizontal }
     private var mode = Mode.rest
@@ -113,6 +131,17 @@ final class StackView: NSView {
     private var v: CGFloat = 0      // vertical offset in pt; + moves toward the next folder (below)
     private var u: CGFloat = 0      // horizontal offset in pt; + moves toward the next image
     private var queuedSteps = 0
+    /// Where the running animation is heading, in cards from the center (0 at rest or settling).
+    private var heading = 0
+    /// For the gesture in progress: where the stack was heading when it began, in cards from the
+    /// current center. A short flick lands one card past it, so each flick counts, even mid-landing.
+    private var origin = 0
+    /// A sideways step waiting for its image to decode (+1 / −1; 0 when none), and its token.
+    private var pendingRoll = 0
+    private var waitToken = 0
+    private var lastNotch: CFTimeInterval = 0
+    /// Shift + wheel lands with a gentler start than a flick, so the image visibly slides.
+    private static let wheelSlide = CAMediaTimingFunction(controlPoints: 0.3, 0.1, 0.25, 1)
     private var gestureTravel: CGFloat = 0
     /// A folder slide is playing (as opposed to settling or growing back).
     private var sliding = false    // finger travel this gesture, in points
@@ -122,6 +151,12 @@ final class StackView: NSView {
     private var animationID = 0
 
     var isBusy: Bool { mode != .rest }
+    /// The axis of the animation playing now, if a new gesture may grab it.
+    var catchableAxis: ScrollAxis? {
+        if mode == .animatingVertical { return .vertical }
+        if mode == .animatingHorizontal, interruptible { return .horizontal }
+        return nil
+    }
     var isTracking: Bool { mode == .trackingVertical || mode == .trackingHorizontal }
     var hasImage: Bool { cards[1].contents != nil }
 
@@ -248,6 +283,13 @@ final class StackView: NSView {
 
     private var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 
+    /// How long a landing takes, so it carries on at the fingers' speed: the settle curve starts
+    /// at about 4.5× its average speed. A hard flick lands a little quicker; never a pause.
+    private func landingDuration(remaining: CGFloat, velocity: CGFloat) -> CFTimeInterval {
+        guard abs(velocity) > 1 else { return 0.26 }
+        return CFTimeInterval(min(max(4.5 * remaining / abs(velocity), 0.18), 0.3))
+    }
+
     /// Per-step time while wheel notches are queued: quicker the more are waiting.
     private func stepDuration(_ base: CFTimeInterval) -> CFTimeInterval {
         base
@@ -267,6 +309,8 @@ final class StackView: NSView {
             v = 0
             u = 0
             queuedSteps = 0
+            heading = 0
+            pendingRoll = 0
             autoChangeInFlight = false
             cards[1].contents = image
             cards[0].contents = nil
@@ -299,6 +343,12 @@ final class StackView: NSView {
             noAnim { fillVerticalContents() }
         case .trackingHorizontal, .animatingHorizontal:
             noAnim { loadHorizontalContents() }
+            // A step that was waiting for this image goes now.
+            if pendingRoll != 0, mode == .animatingHorizontal, horizontalReady(pendingRoll) {
+                let d = pendingRoll
+                pendingRoll = 0
+                rollImage(d, duration: 0.22)
+            }
         case .rest:
             break
         }
@@ -389,9 +439,11 @@ final class StackView: NSView {
         guard mode == .rest else { return false }
         mode = .trackingVertical
         v = 0
+        origin = 0
+        heading = 0
         delegate?.stackInteraction(true)
         prepareVertical()
-        animate(0.15, Self.easeOut, { verticalLayout(0) })
+        animate(0.18, Self.easeOut, { verticalLayout(0) })
         delegate?.stackFolderProgress(CGFloat(centerFolder))
         return true
     }
@@ -401,15 +453,22 @@ final class StackView: NSView {
         trace("catchVertical")
         let shown = cards[1].image.presentation()?.position.y ?? mid.y
         animationID += 1
-        noAnim { for c in cards { c.removeAnimations() } }
+        // Picked up exactly where it is (position and size), then eased into the tracking layout.
+        noAnim { for c in cards { c.freeze() } }
         queuedSteps = 0
         sliding = false
         mode = .trackingVertical
         v = shown - mid.y
+        origin = heading
+        let before = centerFolder
         rebaseVertical()
-        noAnim {
-            fillVerticalContents()
-            verticalLayout(v)
+        noAnim { fillVerticalContents() }
+        if centerFolder != before {
+            // The images moved to other cards: lay out at once so the picture stays identical.
+            noAnim { verticalLayout(v) }
+        } else {
+            // Same cards: ease their sizes into the tracking layout.
+            animate(0.1, Self.easeOut, { verticalLayout(v) })
         }
         delegate?.stackFolderProgress(CGFloat(centerFolder) + v / spacing)
     }
@@ -429,17 +488,15 @@ final class StackView: NSView {
     }
 
     /// Where to land, in cards relative to the center, when the fingers lift at `position`
-    /// (cards from the center) moving at `velocity` cards per second.
-    private func landing(position p: CGFloat, velocity: CGFloat, average: CGFloat, step: CGFloat) -> Int {
-        let nearest = Int(p.rounded())
-        guard abs(velocity) >= Self.flickSpeed else { return nearest }
-        // The next card in the release's direction.
-        let next = velocity > 0 ? Int(p.rounded(.down)) + 1 : Int(p.rounded(.up)) - 1
-        // A flick, even a longish one, or a steady swipe: just the next card.
-        let speedingUp = abs(velocity) > abs(average) * Self.rollBoost && abs(velocity) >= Self.rollSpeed
-        guard gestureTravel / step >= Self.flickLength, speedingUp else { return next }
-        // Dragged slowly, then let go with a flick: sent rolling, one card further.
-        return next + (velocity > 0 ? 1 : -1)
+    /// (cards from the center) moving at `velocity` cards per second. Stopped before letting go:
+    /// the nearest card. A short flick: one card past where the stack was heading, so rapid
+    /// flicks each count. A longer drag: the next card in the release's direction.
+    private func landing(position p: CGFloat, velocity: CGFloat, step: CGFloat) -> Int {
+        guard abs(velocity) >= Self.flickSpeed else { return Int(p.rounded()) }
+        let d = velocity > 0 ? 1 : -1
+        let target = gestureTravel < step * 0.5 ? origin + d
+                                                : (d > 0 ? Int(p.rounded(.down)) + 1 : Int(p.rounded(.up)) - 1)
+        return max(-2, min(2, target))
     }
 
     private func prepareVertical() {
@@ -470,16 +527,15 @@ final class StackView: NSView {
         let sp = spacing
         var moved = false
         defer { if moved { trace("rebase -> center=\(centerFolder) v=\(v)") } }
-        while v > sp / 2 { centerFolder = folder(1); v -= sp; moved = true; noAnim { shiftVertical(1) } }
-        while v < -sp / 2 { centerFolder = folder(-1); v += sp; moved = true; noAnim { shiftVertical(-1) } }
+        while v > sp / 2 { centerFolder = folder(1); v -= sp; origin -= 1; moved = true; noAnim { shiftVertical(1) } }
+        while v < -sp / 2 { centerFolder = folder(-1); v += sp; origin += 1; moved = true; noAnim { shiftVertical(-1) } }
     }
 
     /// Fingers lifted at `velocity` pt/s: land at once (no lingering glide).
     func endVertical(velocity: CGFloat, average: CGFloat) {
         guard mode == .trackingVertical else { return }
         mode = .animatingVertical
-        var target = landing(position: v / spacing, velocity: velocity / spacing,
-                             average: average / spacing, step: spacing)
+        var target = landing(position: v / spacing, velocity: velocity / spacing, step: spacing)
         // Never wrap all the way round: with few folders that would look like a jump.
         let n = dataSource?.stackFolderCount() ?? 1
         if abs(target) > n / 2 { target = target > 0 ? 1 : -1 }
@@ -488,9 +544,12 @@ final class StackView: NSView {
         if target != 0 {
             let d = target > 0 ? 1 : -1
             queuedSteps = target - d
-            slideFolder(d)
+            // Carries on at the fingers' speed, with the same soft landing as images.
+            let remaining = abs(CGFloat(d) * spacing - v)
+            slideFolder(d, duration: landingDuration(remaining: remaining, velocity: velocity), timing: Self.settle)
             return
         }
+        heading = 0
         delegate?.stackFolderProgress(CGFloat(centerFolder))
         animate(0.22, Self.settle, { verticalLayout(0) }, then: { [weak self] in
             self?.finishVertical()
@@ -499,34 +558,23 @@ final class StackView: NSView {
 
     private func finishVertical() {
         sliding = false
+        heading = 0
         trace("finishVertical center=\(centerFolder)")
         v = 0
         noAnim {
             cards[0].isHidden = true
             cards[2].isHidden = true
         }
-        growToRest()
+        growToRest(0.26)
     }
 
-    /// One mouse-wheel notch. Every notch counts: notches that arrive mid-animation queue up
-    /// (up to 5) and play one after another, quicker the more are waiting, without growing
-    /// in between (§7.2).
+    /// One mouse-wheel notch: plays exactly like a flick (one folder further than where the stack
+    /// is heading), so notches during a slide carry on from there at once, nothing queues up and
+    /// it stops with the wheel (§7.2).
     func stepFolder(_ direction: Int) {
         guard (dataSource?.stackFolderCount() ?? 0) >= 2 else { return }
-        if mode == .animatingVertical {
-            if sliding {
-                queuedSteps = max(-Self.maxQueuedSteps, min(Self.maxQueuedSteps, queuedSteps + direction))
-            } else {
-                // Settling or growing back: pick it up where it is and slide on at once.
-                catchVertical()
-                mode = .animatingVertical
-                slideFolder(direction)
-            }
-            return
-        }
-        guard mode == .rest else { return }
-
         if reduceMotion {
+            guard mode == .rest else { return }
             crossfade(to: dataSource?.stackImage(folder: folder(direction))) { [weak self] in
                 guard let self = self else { return }
                 self.centerFolder = self.folder(direction)
@@ -534,18 +582,31 @@ final class StackView: NSView {
             }
             return
         }
-
-        mode = .animatingVertical
-        delegate?.stackInteraction(true)
-        delegate?.stackFolderProgress(CGFloat(centerFolder))
-        prepareVertical()
-        sliding = true
-        animate(0.12, Self.easeOut, { verticalLayout(0) }, then: { [weak self] in
-            self?.slideFolder(direction)
-        })
+        let now = CACurrentMediaTime()
+        let fast = now - lastNotch < Self.fastNotch
+        lastNotch = now
+        if fast { jumpFolder(direction); return }
+        guard beginVertical() else { return }
+        endVertical(velocity: CGFloat(direction) * Self.wheelSpeed * spacing, average: 0)
     }
 
-    private func slideFolder(_ direction: Int) {
+    /// A fast wheel spin: the folder changes at once, no animation (it couldn't keep up).
+    /// It goes one past where a running slide was heading; a folder whose image isn't decoded
+    /// yet skips the notch.
+    private func jumpFolder(_ direction: Int) {
+        guard mode == .rest || mode == .animatingVertical else { return }
+        let target = folder((mode == .animatingVertical ? heading : 0) + direction)
+        guard dataSource?.stackFolderHasImage(target) != true || dataSource?.stackImage(folder: target) != nil else { return }
+        let image = dataSource?.stackImage(folder: target)
+        showRest(image)
+        centerFolder = target
+        delegate?.stackFolderProgress(CGFloat(target))
+        delegate?.stackSettled(onFolder: target)
+        delegate?.stackInteraction(false)
+    }
+
+    private func slideFolder(_ direction: Int, duration landing: CFTimeInterval? = nil,
+                             timing: CAMediaTimingFunction? = nil) {
         guard verticalReady(direction) else {
             // Not decoded yet: nudge toward it and spring back instead of showing an empty card.
             trace("slideFolder \(direction) bounced: not ready")
@@ -559,9 +620,10 @@ final class StackView: NSView {
             return
         }
         sliding = true
+        heading = direction + queuedSteps
         trace("slideFolder \(direction) queued=\(queuedSteps) center=\(centerFolder)")
-        let duration = stepDuration(0.24)
-        animate(duration, queuedSteps == 0 ? Self.slide : Self.glide,
+        let duration = landing ?? stepDuration(0.24)
+        animate(duration, timing ?? (queuedSteps == 0 ? Self.slide : Self.glide),
                 { verticalLayout(CGFloat(direction) * spacing) }, then: { [weak self] in
             guard let self = self else { return }
             self.centerFolder = self.folder(direction)
@@ -574,7 +636,7 @@ final class StackView: NSView {
             if self.queuedSteps != 0 {
                 let d = self.queuedSteps > 0 ? 1 : -1
                 self.queuedSteps -= d
-                self.slideFolder(d)
+                self.slideFolder(d, duration: 0.22, timing: self.queuedSteps == 0 ? Self.settle : Self.glide)
             } else {
                 self.finishVertical()
             }
@@ -593,6 +655,8 @@ final class StackView: NSView {
         guard mode == .rest, hasImage, dataSource?.stackCanStep(1) == true else { return false }
         mode = .trackingHorizontal
         u = 0
+        origin = 0
+        heading = 0
         delegate?.stackInteraction(true)
         noAnim {
             loadHorizontalContents()
@@ -615,14 +679,14 @@ final class StackView: NSView {
             shown = mid.x - p.position.x               // current image sliding off (0 while growing)
         }
         animationID += 1
-        noAnim { for c in cards { c.removeAnimations() } }
+        noAnim { for c in cards { c.freeze() } }
         queuedSteps = 0
         mode = .trackingHorizontal
         u = max(-t, min(t, shown))
-        noAnim {
-            loadHorizontalContents()
-            horizontalLayout(u, previousSide: u < 0)
-        }
+        origin = heading
+        pendingRoll = 0
+        noAnim { loadHorizontalContents() }
+        animate(0.1, Self.easeOut, { horizontalLayout(u, previousSide: u < 0) })
     }
 
     func trackHorizontal(_ delta: CGFloat) {
@@ -660,6 +724,7 @@ final class StackView: NSView {
         let incoming = direction > 0 ? cards[2].contents : cards[0].contents
         delegate?.stackImageChanged(direction)
         u -= CGFloat(direction) * travel
+        origin -= direction
         noAnim {
             cards[1].contents = incoming
             loadHorizontalContents()
@@ -667,22 +732,33 @@ final class StackView: NSView {
     }
 
     /// Fingers lifted at `velocity` pt/s: land at once (no lingering glide).
-    func endHorizontal(velocity: CGFloat, average: CGFloat) {
+    func endHorizontal(velocity: CGFloat, average: CGFloat, wheel: Bool = false) {
         guard mode == .trackingHorizontal else { return }
         let t = travel
-        var target = landing(position: u / t, velocity: velocity / t, average: average / t, step: t)
+        var target = landing(position: u / t, velocity: velocity / t, step: t)
         // Never reverse through the middle in one go; never past the history's end.
         if (u > 0 && target < 0) || (u < 0 && target > 0) { target = 0 }
         if target < 0, dataSource?.stackCanStep(-1) != true { target = 0 }
-        if target != 0, !horizontalReady(target > 0 ? 1 : -1) { target = 0 }
         mode = .animatingHorizontal
+        if target != 0, !horizontalReady(target > 0 ? 1 : -1) {
+            // Rapid flicks can outrun decoding: hold for the image instead of bouncing back.
+            let d = target > 0 ? 1 : -1
+            waitThenRoll(d, queued: target - d)
+            return
+        }
+        heading = target
+        let curve = wheel ? Self.wheelSlide : Self.settle
+        func duration(_ remaining: CGFloat) -> CFTimeInterval {
+            wheel ? 0.3 : landingDuration(remaining: remaining, velocity: velocity)
+        }
         if abs(target) >= 2 {
             let d = target > 0 ? 1 : -1
             queuedSteps = target - d
-            rollImage(d)
+            rollImage(d, duration: duration(abs(CGFloat(d) * t - u)))
             return
         }
-        animate(0.22, Self.settle, {
+        let remaining = abs(CGFloat(target) * t - u)
+        animate(target == 0 ? 0.22 : duration(remaining), target == 0 ? Self.settle : curve, {
             horizontalLayout(CGFloat(target) * t, previousSide: u < 0 && target <= 0
                              && dataSource?.stackCanStep(-1) == true)
         }, then: { [weak self] in
@@ -692,6 +768,7 @@ final class StackView: NSView {
                 self.rebaseHorizontal(target)
             }
             self.u = 0
+            self.heading = 0
             self.noAnim {
                 self.horizontalLayout(0)
                 self.cards[0].isHidden = true
@@ -701,33 +778,73 @@ final class StackView: NSView {
         })
     }
 
-    /// One Shift + wheel notch: the same rolling image change, queued like folder steps.
+    /// One Shift + wheel notch: plays like a sideways flick, the same way as folder notches.
     func stepImageByWheel(_ direction: Int) {
-        if mode == .animatingHorizontal {
-            queuedSteps = max(-Self.maxQueuedSteps, min(Self.maxQueuedSteps, queuedSteps + direction))
-            return
+        let fromRest = mode == .rest
+        let now = CACurrentMediaTime()
+        let fast = now - lastNotch < Self.fastNotch
+        lastNotch = now
+        if fast { jumpImage(direction); return }
+        guard dataSource?.stackCanStep(direction) == true, beginHorizontal() else { return }
+        if fromRest {
+            // A hair of movement the way it goes, through the trackpad's own path, so the cards
+            // are laid out exactly as for a swipe (the previous image waiting off the left edge).
+            trackHorizontal(CGFloat(direction) * 0.5)
         }
-        guard mode == .rest, hasImage, dataSource?.stackCanStep(direction) == true else { return }
-        mode = .animatingHorizontal
-        delegate?.stackInteraction(true)
-        noAnim {
-            loadHorizontalContents()
-            if direction > 0 {
-                place(cards[2], mid, Self.underScale)
-                cards[2].isHidden = false
-            } else {
-                place(cards[0], CGPoint(x: mid.x - travel, y: mid.y), Self.topScale, shadow: 0.3)
-                cards[0].isHidden = false
-            }
-        }
-        animate(0.12, Self.easeOut, { horizontalLayout(0, previousSide: direction < 0) }, then: { [weak self] in
-            self?.rollImage(direction)
-        })
+        endHorizontal(velocity: CGFloat(direction) * Self.wheelSpeed * travel, average: 0, wheel: true)
     }
 
-    private func rollImage(_ direction: Int) {
-        guard dataSource?.stackCanStep(direction) == true, horizontalReady(direction) else {
+    /// A fast wheel spin: the image changes at once, no animation (it couldn't keep up).
+    /// An image still landing is committed first; a neighbor that isn't decoded skips the notch.
+    private func jumpImage(_ direction: Int) {
+        guard mode == .rest || (mode == .animatingHorizontal && interruptible) else { return }
+        var image: CGImage?
+        if mode == .animatingHorizontal, heading != 0 {
+            let d = heading > 0 ? 1 : -1
+            image = d > 0 ? cards[2].contents : cards[0].contents
+            if image != nil { delegate?.stackImageChanged(d) }
+        } else if dataSource?.stackCanStep(direction) == true, let next = dataSource?.stackNeighborImage(direction) {
+            delegate?.stackImageChanged(direction)
+            image = next
+        }
+        guard let shown = image else { return }
+        showRest(shown)
+        delegate?.stackInteraction(false)
+    }
+
+    /// Holds the current image (shrunk, as during a swipe) until the step's image is decoded,
+    /// then rolls on; gives up after `decodeWait` and settles back.
+    private func waitThenRoll(_ direction: Int, queued: Int) {
+        pendingRoll = direction
+        queuedSteps = queued
+        heading = direction + queued
+        waitToken += 1
+        let token = waitToken
+        let slot = direction > 0 ? 2 : 0
+        animate(0.15, Self.easeOut, { horizontalLayout(0, previousSide: direction < 0) })
+        noAnim { if cards[slot].contents == nil { cards[slot].isHidden = true } }
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.decodeWait) { [weak self] in
+            guard let self = self, self.waitToken == token, self.pendingRoll != 0,
+                  self.mode == .animatingHorizontal else { return }
+            self.pendingRoll = 0
+            self.queuedSteps = 0
+            self.heading = 0
+            self.noAnim {
+                self.cards[0].isHidden = true
+                self.cards[2].isHidden = true
+            }
+            self.growToRest(0.22)
+        }
+    }
+
+    private func rollImage(_ direction: Int, duration first: CFTimeInterval? = nil) {
+        if dataSource?.stackCanStep(direction) == true, !horizontalReady(direction) {
+            waitThenRoll(direction, queued: queuedSteps)
+            return
+        }
+        guard dataSource?.stackCanStep(direction) == true else {
             queuedSteps = 0
+            heading = 0
             noAnim {
                 cards[0].isHidden = true
                 cards[2].isHidden = true
@@ -735,8 +852,8 @@ final class StackView: NSView {
             growToRest()
             return
         }
-        let duration = stepDuration(0.3)
-        animate(duration, queuedSteps == 0 ? Self.slide : Self.glide,
+        heading = direction + queuedSteps
+        animate(first ?? 0.22, queuedSteps == 0 ? Self.settle : (first == nil ? Self.glide : Self.settle),
                 { horizontalLayout(CGFloat(direction) * travel, previousSide: direction < 0) }, then: { [weak self] in
             guard let self = self else { return }
             self.u = CGFloat(direction) * self.travel
@@ -748,6 +865,7 @@ final class StackView: NSView {
                 self.noAnim { self.horizontalLayout(0, previousSide: d < 0) }
                 self.rollImage(d)
             } else {
+                self.heading = 0
                 self.noAnim {
                     self.horizontalLayout(0)
                     self.cards[0].isHidden = true

@@ -107,9 +107,9 @@ It has no Dock icon and no menu bar icon, never steals focus, and uses almost no
 | 240 pt | default |
 | 300 pt | |
 | 364 pt | 2 × 170 + one margin, so two of the smallest line up with one of these |
-| 440 pt | only on displays where it fits (not a 13" MacBook with the Dock showing) |
+| 440 pt | only on displays where it fits (just fits a 13" MacBook with the Dock showing) |
 
-- `P0` A size is offered on a display only if it fits there: width ≤ 45% of the usable width **and** height ≤ 50% of the usable height. Worked out for each display, and again when the resolution or the Dock changes. If the widget no longer fits, it steps down to the largest size that does.
+- `P0` A size is offered on a display only if it fits there: width ≤ 45% of the usable width **and** height ≤ 56% of the usable height (raised from 50% to try the largest size on a 13" MacBook; revisit with the other shapes). Worked out for each display, and again when the resolution or the Dock changes. If the widget no longer fits, it steps down to the largest size that does.
 
 ### 5.5 Position
 - `P0` First launch: top-left of the main display's usable area, inset by the safe margin (macOS puts desktop icons on the right).
@@ -130,7 +130,7 @@ Moving and resizing happen only in **Adjust mode**, so a stray click or drag can
 - `P0` **Only in Adjust mode, and only the corners resize.** Drag any corner (not just the one with the handle), like a normal window: the opposite corner stays fixed and the shape stays locked. The edges never resize.
 - `P1` The diagonal resize cursor appears only after the pointer rests on a corner for a moment (~0.3 s), so it doesn't flicker when you just pass over. Dragging a corner resizes straight away, cursor or not.
 - `P0` The corner grab zone reaches slightly beyond the rounded corner, so it's easy to hit.
-- `P0` It **steps between the sizes while you drag**: as the pointer passes halfway to the next size, the widget glides to it. Only sizes that fit the size limits and the safe margin. On release it stays on that size and glides onto a margin if close. The wiggle pauses while resizing.
+- `P0` **Magnetic sizes:** it follows the pointer, but near each size (within ~24 pt) it sticks firmly (moving only 6% as far as the pointer) until you pull away; in between it follows the pointer, faster, to catch up. Only sizes that fit the size limits and the safe margin. On release it glides to the nearest size, and onto a margin if close. The wiggle pauses while resizing.
 - `P0` The image scales smoothly while you drag, then re-renders sharp at the new size when you let go.
 
 ## 6. Folders & images
@@ -208,14 +208,14 @@ All `P0`.
 - A gesture locks to the direction it starts in, so a vertical swipe never changes the image by accident.
 
 ### 7.2 Switching folders
-- `P0` **Trackpad:** the stack follows your fingers (movement counts 1.5×, so a short swipe goes a long way). Keep dragging and it rolls on through the folders. When you let go it **lands at once**, with no lingering glide (macOS's momentum is ignored):
+- `P0` **Trackpad:** the stack follows your fingers (movement counts 2×, the same as sideways, so a short swipe goes a long way). Keep dragging and it rolls on through the folders. When you let go it **lands at once**, with no lingering glide (macOS's momentum is ignored):
   - A tiny flick (under ~14 pt) does nothing at all: the card doesn't even shrink.
-  - A slow release settles on the nearest folder; small fidgets never commit.
-  - A **flick** (any fast gesture shorter than ~1.6 folders, or a steady swipe) moves exactly one folder.
-  - **Sent rolling:** a slow drag let go with a flick (release clearly faster than the gesture's average) carries **one** folder further. A landing never wraps all the way round (with few folders that looks like a jump).
-  - Touching again while it lands catches it.
+  - Stopped before letting go: it settles on the nearest folder.
+  - Still moving when you let go: **exactly one folder** in that direction, however small or hard the flick, like the iPhone stack. A flick during a landing counts one more from where the stack was heading, so rapid flicks each count (at most two folders ahead). The landing carries on at your fingers' speed (a hard flick lands a little quicker), never pausing. A landing never wraps all the way round.
+  - Touching a moving stack grabs it after only a few points of movement, right where it is (position and size), in the direction you move, so flicks follow each other without waiting and switching between up/down and sideways works.
+  - **Rapid sideways flicks** can outrun decoding: the stack then holds (shrunk, as mid-swipe) until the next image is ready, up to ~0.5 s, and carries on, instead of bouncing back.
   - **Never shows an empty card:** a folder whose image isn't decoded yet resists like the end of a list (a quarter of the movement, at most ~10% of a step) and a landing or wheel step toward it becomes a small bounce. It lets go as soon as the image is ready. Images move with their cards, so the picture on screen never switches mid-scroll.
-- `P0` **Mouse wheel:** every notch moves one folder, at a steady pace. At most one notch waits while a slide plays, so it never runs ahead of the wheel; a notch during the settle slides on at once.
+- `P0` **Mouse wheel:** every notch plays exactly like a flick: one folder further than where the stack is heading, landing in ~0.22 s. A notch during a slide carries on from there at once; nothing queues, so it stops when the wheel stops (at most two folders ahead). **Fast spins** (notches less than ~0.2 s apart, the same for both directions) change folders and images at once, without animation, since no animation could keep up; a neighbor that isn't decoded yet skips that notch. Shift + wheel slides the image with a gentler start (~0.3 s) than a trackpad flick, so it visibly slides rather than vanishing.
 - `P0` **Wraps around:** after the last folder comes the first, like the iPhone stack.
 - `P0` With only one folder, vertical scrolling does nothing and no dots appear.
 
@@ -553,11 +553,11 @@ flowchart TD
 
 ### Input
 - `scrollWheel(with:)`: `hasPreciseScrollingDeltas` tells trackpad from wheel.
-  - Trackpad deltas × 1.5 vertical, × 2 horizontal. Lock the axis after ~6 pt of movement.
-  - Trackpad, vertical: the strip tracks the fingers and rolls across folders (re-centering on the nearest one past half a step). On `.ended`, measure the finger speed over the last ~80 ms and pick the landing card at once: under ~2 cards/s → nearest; otherwise the next card in the release direction, plus one more only if the gesture covered ≥ 1.6 cards and the release is ≥ 10 cards/s and ≥ 2.5× its average speed. Vertical landings are capped at half the folder count, so they never wrap round. Gestures under 14 pt are ignored. Momentum events are ignored. A `.began` during the landing catches the stack.
+  - Trackpad deltas × 2 vertical, × 2.4 horizontal. Lock the axis after ~6 pt of movement.
+  - Trackpad, vertical: the strip tracks the fingers and rolls across folders (re-centering on the nearest one past half a step). On `.ended`, measure the finger speed over the last ~80 ms and pick the landing card at once: under ~0.6 cards/s → nearest; otherwise, for a short gesture (< half a card) one card past where the running animation was heading (`origin`, 0 at rest; capped at ±2), for a longer drag the next card in the release direction (a single movement in the window still counts). The landing uses the settle curve with a duration matched to the release speed (0.18–0.3 s). Gestures under 14 pt are ignored; while the stack animates the threshold is 4 pt, then it's caught (cards frozen at their presentation values; eased into the tracking layout, or laid out at once if the catch re-centered). Momentum events are ignored.
   - Trackpad, horizontal: the same, rolling image by image; settle by the halfway rule.
   - A gesture that starts mid-animation reads the cards' presentation layers and continues tracking from there. Each image passed calls Next/Previous on the folder.
-  - Wheel (or Shift + wheel): every event is one step; steps arriving mid-animation queue (max 5) and play back to back, quicker when more are waiting.
+  - Wheel (or Shift + wheel): every event is a synthetic flick (20 cards/s) through the same begin/catch/land path as the trackpad. No queue.
 - Move and resize (Adjust mode only): custom `mouseDown` / `mouseDragged` tracking with corner hit zones; clamp to the limits and the safe margin on every event. Wiggle: a repeating `transform` keyframe animation (97% scale, ±1.2°) on the widget layer. Exit on `NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDown)` (no permission needed for mouse events). The 7 s timeout is a one-shot `DispatchWorkItem` that exists only while adjusting.
 - Delayed resize cursor: `NSTrackingArea` on each corner zone; show the cursor after a 0.3 s timer, hide it on exit.
 
