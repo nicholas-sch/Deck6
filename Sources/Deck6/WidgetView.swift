@@ -7,6 +7,7 @@ final class RootView: NSView {
     let widget = WidgetView(frame: .zero)
     let dots = PageDotsView(frame: .zero)
     let handle = AdjustHandleView(frame: .zero)
+    let demo = DemoOverlayView(frame: .zero)
     /// A click in the padding around the widget (it ends Adjust mode).
     var onOutsideClick: (() -> Void)?
     /// Dragging a corner in Adjust mode resizes (§5.7).
@@ -20,6 +21,7 @@ final class RootView: NSView {
         widget.shadowView = widgetShadow
         addSubview(handle)
         addSubview(dots)
+        addSubview(demo)
     }
 
     /// Adjust mode (§5.6): the widget and its handle shrink and wiggle together.
@@ -49,6 +51,9 @@ final class RootView: NSView {
         handle.frame = bounds
         handle.cornerRadius = widget.cornerRadius
         handle.needsLayout = true
+        demo.frame = bounds
+        demo.widgetRect = widget.frame
+        demo.needsLayout = true
     }
 
     // MARK: Corners (§5.7)

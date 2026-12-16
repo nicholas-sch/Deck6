@@ -704,6 +704,11 @@ final class WidgetController: NSObject, NSMenuDelegate {
         }
         menu.addItem(.separator())
         menu.addItem(item("Adjust", #selector(beginAdjust)))
+        // Hidden: holding Option turns Adjust into Demo, a short tour for screen recordings.
+        let demo = item("Demo", #selector(startDemo))
+        demo.keyEquivalentModifierMask = .option
+        demo.isAlternate = true
+        menu.addItem(demo)
         let login = item("Open at Login", #selector(toggleOpenAtLogin))
         login.state = SMAppService.mainApp.status == .enabled ? .on : .off
         menu.addItem(login)
@@ -749,6 +754,200 @@ final class WidgetController: NSObject, NSMenuDelegate {
         DispatchQueue.main.async { [weak self] in self?.scheduleTimer() }
     }
 
+    // MARK: - Demo
+
+    /// The steps still to play; empty when no demo is running.
+    private var demoSteps: [() -> Void] = []
+    /// From Demo until its last step, including the timed parts that aren't steps.
+    private var demoRunning = false
+
+    /// A short scripted tour for screen recordings: swipes with finger dots (folders, then images),
+    /// a spinning clock and an automatic change, then press and hold into Adjust mode and a corner
+    /// drag down to the smallest size. It starts at a medium size. One-shot steps, alive only
+    /// while it plays.
+    @objc private func startDemo() {
+        guard !demoRunning, let folder = currentFolder, folder.state == .ok else { return }
+        demoRunning = true
+        let overlay = root.demo
+        let screen = panel.screen ?? screenForWidget()
+        let fitting = Self.sizes.filter { $0 <= Self.maxSide(on: screen) }
+        let startSide = fitting.count >= 3 ? fitting[2] : (fitting.last ?? Self.sizes[0])
+        // Medium size to start, keeping the top-left corner where it is.
+        let f = ShadowView.widgetRect(in: panel.frame)
+        let original = f
+        let medium = clamped(CGRect(x: f.minX, y: f.maxY - startSide, width: startSide, height: startSide),
+                             in: safeArea(screen)).integral
+        remember(medium, on: screen)
+        if placeWindow() { displayCurrent() }
+        syncConfig()
+
+        var steps: [(CFTimeInterval, () -> Void)] = []
+        let swipeTime: CFTimeInterval = 1.6
+        func swipe(_ axis: DemoOverlayView.Axis, _ direction: Int) {
+            steps.append((2.0, { [weak self] in
+                guard let self = self, !self.adjusting, !self.menuOpen else { return }
+                overlay.swipe(axis, direction: direction, duration: swipeTime)
+                // The cards start moving with the fingers.
+                DispatchQueue.main.asyncAfter(deadline: .now() + swipeTime * 0.4) {
+                    if axis == .vertical { self.view.stack.stepFolder(direction) }
+                    else { self.view.stack.stepImageByWheel(direction) }
+                }
+            }))
+        }
+        if folders.count >= 2 { swipe(.vertical, 1) }
+        if folder.imageCount >= 2 { swipe(.horizontal, 1) }
+        if folder.imageCount >= 2 || folders.count >= 2 {
+            let clockTime: CFTimeInterval = 3.2
+            // Each step's number is the wait until the next one. The hour hand ticks one notch at
+            // 35% of the clock's time; the image changes a moment later.
+            steps.append((clockTime * 0.6, { overlay.tickClock(duration: clockTime) }))
+            steps.append((2.0, { [weak self] in self?.advanceCurrent() }))
+        }
+
+        // Press and hold (a little right of and below the middle) into Adjust mode, then lift.
+        steps.append((2.0, { [weak self] in
+            guard let self = self else { return }
+            let w = self.view.frame
+            overlay.pointerDown(at: CGPoint(x: w.minX + w.width * 0.6, y: w.minY + w.height * 0.4))
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { if self.demoRunning { self.beginAdjust() } }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) { if self.demoRunning { overlay.pointerUp() } }
+        }))
+        // Grab the handle's corner and drag it in to the smallest size, let go; then grab the
+        // widget and move it a little. Adjust mode ends shortly after.
+        let smaller = Array(fitting.filter { $0 < startSide }.reversed())
+        steps.append((0, { [weak self] in
+            guard let self = self, self.adjusting else { self?.demoRunning = false; return }
+            self.restartAdjustTimeout()
+            self.root.pauseAdjust()
+            overlay.pointerDown(at: self.demoCorner(side: ShadowView.widgetRect(in: self.panel.frame).width))
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                self.demoDrag(smaller[...], on: screen) {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                        guard self.demoRunning else { return }
+                        overlay.pointerUp()
+                        self.settle(to: ShadowView.widgetRect(in: self.panel.frame), on: screen)
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                            self.demoMove(on: screen) {
+                                // Adjust mode ends; a while later the widget goes back to where
+                                // it was before the demo.
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) {
+                                    guard self.demoRunning else { return }
+                                    self.demoRunning = false
+                                    self.endAdjust()
+                                    DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) {
+                                        self.demoRestore(original, on: screen)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }))
+        demoSteps = steps.map { $0.1 }
+        // A few seconds first, to start the screen recording.
+        var at: CFTimeInterval = 4
+        for (gap, step) in steps {
+            DispatchQueue.main.asyncAfter(deadline: .now() + at) { [weak self] in
+                guard let self = self, self.demoRunning, !self.demoSteps.isEmpty else { return }
+                self.demoSteps.removeFirst()
+                step()
+            }
+            at += gap
+        }
+    }
+
+    /// The demo's corner drag: one size at a time while the finger holds the corner, with a short
+    /// stick at each size. Moves the window only; `settle` afterwards does the rest.
+    private func demoDrag(_ sides: ArraySlice<CGFloat>, on screen: NSScreen, done: @escaping () -> Void) {
+        guard demoRunning, adjusting, let side = sides.first else { done(); return }
+        restartAdjustTimeout()
+        let duration: CFTimeInterval = 0.35
+        root.demo.pointerMove(to: demoCorner(side: side), duration: duration)
+        settling = true
+        NSAnimationContext.runAnimationGroup({ ctx in
+            ctx.duration = duration
+            ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            self.panel.animator().setFrame(ShadowView.windowFrame(around: self.demoResized(to: side)), display: true)
+        }, completionHandler: { [weak self] in
+            guard let self = self else { return }
+            self.settling = false
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                self.demoDrag(sides.dropFirst(), on: screen, done: done)
+            }
+        })
+    }
+
+    /// The demo's move: the finger presses on the widget, drags it toward the screen's middle a
+    /// little, and lets go. `settle` finishes it like a real drag.
+    private func demoMove(on screen: NSScreen, done: @escaping () -> Void) {
+        guard demoRunning, adjusting else { done(); return }
+        restartAdjustTimeout()
+        root.pauseAdjust()
+        let f = ShadowView.widgetRect(in: panel.frame)
+        let middle = safeArea(screen)
+        let dx: CGFloat = f.midX < middle.midX ? 140 : -140
+        let dy: CGFloat = f.midY < middle.midY ? 60 : -60
+        let target = clamped(f.offsetBy(dx: dx, dy: dy), in: middle).integral
+        let finger = CGPoint(x: ShadowView.insets.left + f.width * 0.6, y: ShadowView.insets.bottom + f.height * 0.4)
+        root.demo.pointerDown(at: finger)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+            guard self.demoRunning, self.adjusting else { done(); return }
+            self.settling = true
+            NSAnimationContext.runAnimationGroup({ ctx in
+                ctx.duration = 0.7
+                ctx.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                self.panel.animator().setFrame(ShadowView.windowFrame(around: target), display: true)
+            }, completionHandler: {
+                self.settling = false
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                    guard self.demoRunning else { done(); return }
+                    self.root.demo.pointerUp()
+                    self.settle(to: ShadowView.widgetRect(in: self.panel.frame), on: screen)
+                    done()
+                }
+            })
+        }
+    }
+
+    /// After the demo: back to the size and place it had before, unless the user is adjusting.
+    private func demoRestore(_ frame: CGRect, on screen: NSScreen) {
+        guard !adjusting, !demoRunning, !holdingChanges else { return }
+        settling = true
+        NSAnimationContext.runAnimationGroup({ ctx in
+            ctx.duration = 0.6
+            ctx.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            self.panel.animator().setFrame(ShadowView.windowFrame(around: frame), display: true)
+        }, completionHandler: { [weak self] in
+            guard let self = self else { return }
+            self.settling = false
+            self.remember(frame, on: screen)
+            if self.placeWindow() { self.displayCurrent() }
+            self.syncConfig()
+            self.refreshPending()
+        })
+    }
+
+    /// The handle's corner, a little inside, in the window's own coordinates for a widget of `side`.
+    private func demoCorner(side: CGFloat) -> CGPoint {
+        let c = handleCorner()
+        let left = c == .topLeft || c == .bottomLeft
+        let bottom = c == .bottomLeft || c == .bottomRight
+        let inset: CGFloat = 10
+        let i = ShadowView.insets
+        return CGPoint(x: i.left + (left ? inset : side - inset), y: i.bottom + (bottom ? inset : side - inset))
+    }
+
+    /// The widget at `side`, resized from the handle's corner (the opposite corner stays put).
+    private func demoResized(to side: CGFloat) -> CGRect {
+        let c = handleCorner()
+        let left = c == .topLeft || c == .bottomLeft
+        let bottom = c == .bottomLeft || c == .bottomRight
+        let f = ShadowView.widgetRect(in: panel.frame)
+        let a = CGPoint(x: left ? f.maxX : f.minX, y: bottom ? f.maxY : f.minY)
+        return CGRect(x: left ? a.x - side : a.x, y: bottom ? a.y - side : a.y, width: side, height: side)
+    }
+
     // MARK: - Adjust mode (§5.6)
 
     @objc private func beginAdjust() {
@@ -779,6 +978,13 @@ final class WidgetController: NSObject, NSMenuDelegate {
 
     private func endAdjust() {
         guard adjusting else { return }
+        // Adjust ended by a click elsewhere, a desktop switch etc. during the demo: the demo stops
+        // cleanly instead of playing on half-way (its last step ends Adjust with no steps left).
+        if demoRunning {
+            demoRunning = false
+            demoSteps.removeAll()
+            root.demo.pointerUp()
+        }
         if dragGrab != nil { finishDrag() }
         if let anchor = resizeAnchor { finishResize(anchor) }
         adjusting = false
@@ -915,7 +1121,7 @@ final class WidgetController: NSObject, NSMenuDelegate {
 
     /// Glides the widget to its final frame, then remembers the display, position and size,
     /// re-decodes sharp at the new size and resumes the wiggle.
-    private func settle(to frame: CGRect, on screen: NSScreen) {
+    private func settle(to frame: CGRect, on screen: NSScreen, duration: CFTimeInterval = 0.22) {
         let finish = { [weak self] in
             guard let self = self else { return }
             self.settling = false
@@ -936,7 +1142,7 @@ final class WidgetController: NSObject, NSMenuDelegate {
         }
         settling = true
         NSAnimationContext.runAnimationGroup({ ctx in
-            ctx.duration = 0.22
+            ctx.duration = duration
             ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
             self.panel.animator().setFrame(target, display: true)
         }, completionHandler: finish)
