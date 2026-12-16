@@ -58,8 +58,15 @@ final class Folder {
         return nextRound?.first
     }
 
-    /// The image `retreat()` would go back to: the last one shown, if any (up to 50 back).
-    var peekPrevious: String? { bag.history.last }
+    /// The image `retreat()` would go back to: the last one shown (up to 50 back); with no
+    /// history (a new folder, or past the 50), the one before in the shuffled order, wrapping
+    /// around, so Previous never runs out either.
+    var peekPrevious: String? {
+        if let last = bag.history.last { return last }
+        let n = bag.order.count
+        guard n >= 2 else { return nil }
+        return bag.order[(bag.position - 1 + n) % n]
+    }
 
     // MARK: Location
 
@@ -206,7 +213,7 @@ final class Folder {
     /// Steps back to the last image shown (§7.3 Previous). Returns it, or nil if there's none.
     @discardableResult
     func retreat() -> String? {
-        guard let previous = bag.history.popLast() else { return nil }
+        guard let previous = bag.history.popLast() ?? peekPrevious else { return nil }
         // Put it right before the current image, so Next returns to where you were.
         if let i = bag.order.firstIndex(of: previous) {
             bag.order.remove(at: i)

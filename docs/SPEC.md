@@ -234,7 +234,7 @@ Changing images uses the same language as the stack (§7.4): shrink, move, grow,
 - `P0` **Shift + mouse wheel:** every notch is one image, queued like §7.2.
 - `P0` Automatic changes play the same animation, a little slower (~0.8 s).
 - `P0` An image that isn't decoded yet resists like §7.2 instead of showing an empty card.
-- `P0` **Previous** steps back through images this folder already showed. Deck6 remembers the last 50 (just their file names); past that, the image bounces back. **Next** never runs out, because the shuffle keeps going.
+- `P0` **Previous** steps back through images this folder already showed. Deck6 remembers the last 50 (just their file names). With nothing (more) remembered, e.g. a folder just added, it steps backward through the shuffled order instead, so Previous never runs out either; only a folder with one image bounces back. **Next** never runs out, because the shuffle keeps going.
 - With **Reduce Motion** on, a simple crossfade replaces it.
 - No page dots for images.
 

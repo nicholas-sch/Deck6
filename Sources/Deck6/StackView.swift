@@ -276,6 +276,11 @@ final class StackView: NSView {
     private func animate(_ duration: CFTimeInterval, _ timing: CAMediaTimingFunction,
                          _ body: () -> Void, then completion: (() -> Void)? = nil) {
         let id = animationID
+        // Core Animation starts an implicit animation from what's on screen. Instant placements
+        // made just before (in `noAnim`, this same turn) aren't on screen until the transaction
+        // commits, so without this a card would start from where it was last shown, e.g. a
+        // previous image sliding in from above after a folder change instead of from the left.
+        CATransaction.flush()
         CATransaction.begin()
         CATransaction.setAnimationDuration(duration)
         CATransaction.setAnimationTimingFunction(timing)
@@ -791,16 +796,62 @@ final class StackView: NSView {
 
     /// One Shift + wheel notch: plays like a sideways flick, the same way as folder notches.
     func stepImageByWheel(_ direction: Int) {
-        let fromRest = mode == .rest
-        let fast = fastNotchNow()
-        if fast { jumpImage(direction); return }
-        guard dataSource?.stackCanStep(direction) == true, beginHorizontal() else { return }
-        if fromRest {
-            // A hair of movement the way it goes, through the trackpad's own path, so the cards
-            // are laid out exactly as for a swipe (the previous image waiting off the left edge).
-            trackHorizontal(CGFloat(direction) * 0.5)
+        if fastNotchNow() { jumpImage(direction); return }
+        guard dataSource?.stackCanStep(direction) == true else { return }
+        if mode == .rest {
+            wheelSlide(direction)
+            return
         }
+        // Mid-slide: caught where it is and carried on, like a flick.
+        guard beginHorizontal() else { return }
         endHorizontal(velocity: CGFloat(direction) * Self.wheelSpeed * travel, average: 0, wheel: true)
+    }
+
+    /// One wheel step from rest, both ways in one motion: forward, the image slides off to the
+    /// left while the next grows underneath; back, the previous image slides in from the left
+    /// over the current one (the same as the trackpad). Not decoded yet: it changes at once.
+    private func wheelSlide(_ direction: Int) {
+        guard hasImage, let image = dataSource?.stackNeighborImage(direction) else {
+            jumpImage(direction)
+            return
+        }
+        let t = travel
+        mode = .animatingHorizontal
+        heading = direction
+        u = 0
+        delegate?.stackInteraction(true)
+        noAnim {
+            loadHorizontalContents()
+            if direction > 0 {
+                cards[2].contents = image
+                place(cards[2], mid, Self.underScale)
+                cards[2].z = 1
+                cards[2].isHidden = false
+                cards[0].isHidden = true
+            } else {
+                cards[0].contents = image
+                place(cards[0], CGPoint(x: mid.x - t, y: mid.y), Self.topScale, shadow: 0.3)
+                cards[0].z = 2
+                cards[0].isHidden = false
+                cards[2].isHidden = true
+            }
+            cards[1].z = direction > 0 ? 2 : 1
+        }
+        animate(0.32, Self.wheelSlide, {
+            horizontalLayout(CGFloat(direction) * t, previousSide: direction < 0)
+        }, then: { [weak self] in
+            guard let self = self else { return }
+            self.u = CGFloat(direction) * t
+            self.rebaseHorizontal(direction)
+            self.u = 0
+            self.heading = 0
+            self.noAnim {
+                self.horizontalLayout(0)
+                self.cards[0].isHidden = true
+                self.cards[2].isHidden = true
+            }
+            self.growToRest(0.22)
+        })
     }
 
     /// A fast wheel spin: the image changes at once, no animation (it couldn't keep up).
@@ -833,6 +884,13 @@ final class StackView: NSView {
         waitToken += 1
         let token = waitToken
         let slot = direction > 0 ? 2 : 0
+        noAnim {
+            if direction > 0 {
+                place(cards[2], mid, Self.underScale)
+            } else {
+                place(cards[0], CGPoint(x: mid.x - travel, y: mid.y), Self.topScale, shadow: 0.3)
+            }
+        }
         animate(0.15, Self.easeOut, { horizontalLayout(0, previousSide: direction < 0) })
         noAnim { if cards[slot].contents == nil { cards[slot].isHidden = true } }
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.decodeWait) { [weak self] in
