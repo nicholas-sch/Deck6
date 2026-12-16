@@ -1,6 +1,12 @@
 # Changelog
 
-> **Status:** v1.0.1 released. **Later:** a second widget, shapes, a release workflow. See `docs/SPEC.md` §15. Dev aid: run `DECK6_TRACE=1 build/Deck6.app/Contents/MacOS/Deck6` to log scroll events and stack decisions to stderr.
+> **Status:** v1.0.2 released. **Later:** a second widget, shapes, a release workflow. See `docs/SPEC.md` §15. Dev aid: run `DECK6_TRACE=1 build/Deck6.app/Contents/MacOS/Deck6` to log scroll events and stack decisions to stderr.
+
+## [1.0.2] – 2026-12-16
+
+- The DMG window shows how to open Deck6 the first time: Move it to Applications, then right-click → Open.
+- The README says the same right under the download link.
+- No Open at Login item: Deck6 starts at login from the first launch (remove it in System Settings → Login Items).
 
 ## [1.0.1] – 2026-12-16
 

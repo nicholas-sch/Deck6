@@ -52,7 +52,7 @@ centered(NSAttributedString(string: "Move", attributes: [
 let dark = NSColor(calibratedWhite: 0.13, alpha: 1)
 func part(_ t: String, bold: Bool) -> NSAttributedString {
     var a: [NSAttributedString.Key: Any] = [
-        .font: NSFont.systemFont(ofSize: 18, weight: bold ? .semibold : .regular), .foregroundColor: dark]
+        .font: NSFont.systemFont(ofSize: 18, weight: bold ? .semibold : .regular), .foregroundColor: bold ? dark : gray]
     if bold { a[.underlineStyle] = NSUnderlineStyle.single.rawValue }
     return NSAttributedString(string: t, attributes: a)
 }
@@ -64,15 +64,6 @@ hint.append(part("Open", bold: false))
 let hintY: CGFloat = 330
 centered(hint, y: hintY)
 
-// Step numbers in a column on the left: 1 beside the icons, 2 beside the hint.
-func step(_ n: String, midY: CGFloat) {
-    let t = NSAttributedString(string: n, attributes: [
-        .font: NSFont.systemFont(ofSize: 22, weight: .semibold), .foregroundColor: gray])
-    let s = t.size()
-    t.draw(at: NSPoint(x: 34 - s.width / 2, y: midY - s.height / 2))
-}
-step("1", midY: arrowY)
-step("2", midY: hintY + hint.size().height / 2)
 
 NSGraphicsContext.restoreGraphicsState()
 try! rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: out))
