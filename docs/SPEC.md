@@ -279,7 +279,7 @@ Remove “Inspo”                      ← hold ⌥: Remove All Folders
 ──────────────────────────
 Adjust
 ✓ Open at Login
-About Deck6
+About
 Quit Deck6
 ```
 
@@ -294,7 +294,7 @@ Quit Deck6
 | Remove All Folders | Hidden: holding ⌥ (Option) turns Remove "…" into it. Removes every folder (files untouched): back to the first-launch state. No confirmation. Only with 2+ folders | `P0` |
 | Shape ▸ | Square, Portrait, Landscape, Tall, Wide | Later |
 | Open at Login | Starts Deck6 when you log in. On from the first launch (macOS shows a one-time "Login Item Added" notice; apps can't skip it) | `P1` |
-| About Deck6 | Standard macOS About window: icon, version, GitHub link | `P1` |
+| About | Standard macOS About window: icon, version, GitHub link | `P1` |
 | Quit Deck6 | Quits completely | `P0` |
 
 - No **Next Image** item: swipes and Shift + wheel cover it.

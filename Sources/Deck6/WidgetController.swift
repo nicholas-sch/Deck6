@@ -713,7 +713,7 @@ final class WidgetController: NSObject, NSMenuDelegate {
         let login = item("Open at Login", #selector(toggleOpenAtLogin))
         login.state = SMAppService.mainApp.status == .enabled ? .on : .off
         menu.addItem(login)
-        menu.addItem(item("About Deck6", #selector(showAbout)))
+        menu.addItem(item("About", #selector(showAbout)))
         menu.addItem(item("Quit Deck6", #selector(quit)))
         return menu
     }

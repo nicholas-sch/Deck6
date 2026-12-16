@@ -98,7 +98,9 @@ final class HeaderRowView: NSView {
         t.draw(with: rect, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
     }
 
-    override func mouseUp(with event: NSEvent) {
+    // Acts on the press: inside a menu's tracking loop a custom view doesn't always get the
+    // mouse-up of a first click, which made it feel like it needed a double click.
+    override func mouseDown(with event: NSEvent) {
         enclosingMenuItem?.menu?.cancelTracking()
         DispatchQueue.main.async { [action] in action() }
     }
